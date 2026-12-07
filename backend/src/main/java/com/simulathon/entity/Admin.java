@@ -30,6 +30,9 @@ public class Admin {
     @Column(name = "password_hash", nullable = false, length = 255)
     private String passwordHash;
 
+    @Column(name = "active", nullable = false)
+    private boolean active = true;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;
 
@@ -77,6 +80,14 @@ public class Admin {
         this.passwordHash = passwordHash;
     }
 
+    public boolean isActive() {
+        return active;
+    }
+
+    public void setActive(boolean active) {
+        this.active = active;
+    }
+
     public OffsetDateTime getCreatedAt() {
         return createdAt;
     }
@@ -114,6 +125,7 @@ public class Admin {
         return "Admin{"
             + "id=" + id
             + ", username='" + username + '\''
+            + ", active=" + active
             + ", createdAt=" + createdAt
             + ", updatedAt=" + updatedAt
             + '}';

@@ -47,6 +47,21 @@ class FlywayMigrationConfigTest {
     }
 
     @Test
+    void v3MigrationAddsAdminActiveStatusColumn() throws Exception {
+        ClassPathResource migration =
+            new ClassPathResource("db/migration/V3__add_admin_active_status.sql");
+
+        assertThat(migration.exists()).isTrue();
+
+        String sql = new String(migration.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+
+        assertThat(sql)
+            .doesNotContain("IF NOT EXISTS")
+            .contains("ALTER TABLE admins")
+            .contains("ADD COLUMN active BOOLEAN NOT NULL DEFAULT TRUE");
+    }
+
+    @Test
     void flywayConfigurationResolvesMigrationLocation() {
         ClassicConfiguration config = new ClassicConfiguration();
         config.setLocations(new Location("classpath:db/migration"));

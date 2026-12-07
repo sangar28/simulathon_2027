@@ -109,6 +109,32 @@ public class GlobalExceptionHandler {
         );
     }
 
+    @ExceptionHandler(ResourceNotFoundException.class)
+    public ResponseEntity<ApiErrorResponse> handleResourceNotFound(
+        ResourceNotFoundException ex,
+        HttpServletRequest request
+    ) {
+        return buildError(
+            HttpStatus.NOT_FOUND,
+            ex.getMessage(),
+            request.getRequestURI(),
+            null
+        );
+    }
+
+    @ExceptionHandler(InvalidAdminOperationException.class)
+    public ResponseEntity<ApiErrorResponse> handleInvalidAdminOperation(
+        InvalidAdminOperationException ex,
+        HttpServletRequest request
+    ) {
+        return buildError(
+            HttpStatus.CONFLICT,
+            ex.getMessage(),
+            request.getRequestURI(),
+            null
+        );
+    }
+
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<ApiErrorResponse> handleDataIntegrityViolation(
         DataIntegrityViolationException ex,
@@ -135,8 +161,11 @@ public class GlobalExceptionHandler {
             if (lower.contains("uk_participants_email")) {
                 return "A participant with this email is already registered";
             }
+            if (lower.contains("uk_admins_username")) {
+                return "An admin with this username already exists";
+            }
         }
-        return "Registration conflicts with an existing record";
+        return "Request conflicts with an existing record";
     }
 
     @ExceptionHandler(ConstraintViolationException.class)

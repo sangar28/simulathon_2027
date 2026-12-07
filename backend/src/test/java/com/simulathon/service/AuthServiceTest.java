@@ -180,8 +180,13 @@ class AuthServiceTest {
                 .isInstanceOf(InvalidCredentialsException.class)
                 .hasMessage("Invalid username or password");
 
-        verify(passwordEncoder, times(2)).matches(eq("AdminPass#2027"), anyString());
-        verify(passwordEncoder, times(3)).matches(anyString(), anyString());
+        admin.setActive(false);
+        assertThatThrownBy(() -> authService.loginAdmin(new AdminLoginRequest("simulathon_admin", "AdminPass#2027")))
+                .isInstanceOf(InvalidCredentialsException.class)
+                .hasMessage("Invalid username or password");
+
+        verify(passwordEncoder, times(3)).matches(eq("AdminPass#2027"), anyString());
+        verify(passwordEncoder, times(4)).matches(anyString(), anyString());
     }
 
     private Team createTeam(String regId, String teamName, String collegeName) {

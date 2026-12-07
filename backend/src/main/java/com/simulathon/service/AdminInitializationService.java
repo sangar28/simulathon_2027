@@ -88,6 +88,7 @@ public class AdminInitializationService {
         Admin admin = new Admin();
         admin.setUsername(normalizedUsername);
         admin.setPasswordHash(passwordEncoder.encode(rawPassword));
+        admin.setActive(true);
         adminRepository.saveAndFlush(admin);
 
         log.info("First admin account initialized successfully");

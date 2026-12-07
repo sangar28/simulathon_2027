@@ -114,11 +114,11 @@ public class AuthService {
         Optional<Admin> adminOpt = adminRepository.findByUsernameIgnoreCase(normalizedUsername);
         Admin admin = adminOpt.orElse(null);
 
-        // Always execute BCrypt verification work on missing admins to mitigate username timing enumeration.
+        // Always execute BCrypt verification work on missing or deactivated admins to mitigate timing enumeration.
         String hashToVerify = admin != null ? admin.getPasswordHash() : dummyPasswordHash;
         boolean passwordValid = matchesPassword(request.password(), hashToVerify);
 
-        if (admin == null || !passwordValid) {
+        if (admin == null || !admin.isActive() || !passwordValid) {
             throw new InvalidCredentialsException(INVALID_ADMIN_CREDENTIALS_MESSAGE);
         }
 
