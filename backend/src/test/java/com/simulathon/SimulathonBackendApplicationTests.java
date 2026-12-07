@@ -15,10 +15,17 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
 @SpringBootTest
 @AutoConfigureMockMvc
+@TestPropertySource(properties = {
+    "DB_URL=jdbc:postgresql://localhost:5432/simulathon",
+    "DB_USERNAME=",
+    "DB_PASSWORD=",
+    "spring.flyway.enabled=false"
+})
 class SimulathonBackendApplicationTests {
 
     @Autowired
