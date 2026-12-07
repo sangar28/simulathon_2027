@@ -9,6 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -48,6 +49,62 @@ public class GlobalExceptionHandler {
             request.getRequestURI(),
             fieldErrors
         );
+    }
+
+    @ExceptionHandler(InvalidRegistrationException.class)
+    public ResponseEntity<ApiErrorResponse> handleInvalidRegistration(
+        InvalidRegistrationException ex,
+        HttpServletRequest request
+    ) {
+        return buildError(
+            HttpStatus.BAD_REQUEST,
+            ex.getMessage(),
+            request.getRequestURI(),
+            null
+        );
+    }
+
+    @ExceptionHandler(DuplicateResourceException.class)
+    public ResponseEntity<ApiErrorResponse> handleDuplicateResource(
+        DuplicateResourceException ex,
+        HttpServletRequest request
+    ) {
+        return buildError(
+            HttpStatus.CONFLICT,
+            ex.getMessage(),
+            request.getRequestURI(),
+            null
+        );
+    }
+
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<ApiErrorResponse> handleDataIntegrityViolation(
+        DataIntegrityViolationException ex,
+        HttpServletRequest request
+    ) {
+        String causeMessage = ex.getMostSpecificCause().getMessage();
+        log.warn("Data integrity violation on {}: {}", request.getRequestURI(), causeMessage);
+
+        String safeMessage = resolveSafeConflictMessage(causeMessage);
+        return buildError(
+            HttpStatus.CONFLICT,
+            safeMessage,
+            request.getRequestURI(),
+            null
+        );
+    }
+
+    private String resolveSafeConflictMessage(String causeMessage) {
+        if (causeMessage != null) {
+            String lower = causeMessage.toLowerCase(java.util.Locale.ROOT);
+            if (lower.contains("uk_teams_team_name_lower")) {
+                return "A team with this team name is already registered";
+            }
+            if (lower.contains("uk_participants_email")) {
+                return "A participant with this email is already registered";
+            }
+        }
+        return "Registration conflicts with an existing record";
     }
 
     @ExceptionHandler(ConstraintViolationException.class)

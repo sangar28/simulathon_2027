@@ -32,6 +32,21 @@ class FlywayMigrationConfigTest {
     }
 
     @Test
+    void v2MigrationEnforcesCaseInsensitiveTeamNameUniqueness() throws Exception {
+        ClassPathResource migration =
+            new ClassPathResource("db/migration/V2__add_team_name_unique_constraint.sql");
+
+        assertThat(migration.exists()).isTrue();
+
+        String sql = new String(migration.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+
+        assertThat(sql)
+            .doesNotContain("IF NOT EXISTS")
+            .contains("CREATE UNIQUE INDEX uk_teams_team_name_lower")
+            .contains("ON teams (LOWER(team_name))");
+    }
+
+    @Test
     void flywayConfigurationResolvesMigrationLocation() {
         ClassicConfiguration config = new ClassicConfiguration();
         config.setLocations(new Location("classpath:db/migration"));
