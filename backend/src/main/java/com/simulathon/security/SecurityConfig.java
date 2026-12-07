@@ -1,5 +1,6 @@
 package com.simulathon.security;
 
+import com.simulathon.config.AdminInitializationProperties;
 import com.simulathon.config.CorsProperties;
 import com.simulathon.config.JwtProperties;
 import com.simulathon.config.LoginRateLimitProperties;
@@ -24,7 +25,12 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 @Configuration
 @EnableWebSecurity
-@EnableConfigurationProperties({ CorsProperties.class, JwtProperties.class, LoginRateLimitProperties.class })
+@EnableConfigurationProperties({
+    CorsProperties.class,
+    JwtProperties.class,
+    LoginRateLimitProperties.class,
+    AdminInitializationProperties.class
+})
 public class SecurityConfig {
 
     private final CorsProperties corsProperties;
