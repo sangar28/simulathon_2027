@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Activity,
   ArrowRight,
@@ -34,9 +35,9 @@ import {
 } from './data/eventData';
 
 export function App() {
+  const navigate = useNavigate();
   const [openFaqIdx, setOpenFaqIdx] = useState<number>(0);
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
-  const [registerModalOpen, setRegisterModalOpen] = useState<boolean>(false);
   const [copiedPhone, setCopiedPhone] = useState<string | null>(null);
   const [scrollPercent, setScrollPercent] = useState<number>(0);
   const [posterTilt, setPosterTilt] = useState<{ rx: number; ry: number }>({ rx: 0, ry: 0 });
@@ -141,7 +142,7 @@ export function App() {
             <button
               type="button"
               className="btn-primary btn-sm"
-              onClick={() => setRegisterModalOpen(true)}
+              onClick={() => navigate('/register')}
             >
               <span>Register</span>
               <ArrowUpRight size={15} />
@@ -228,7 +229,7 @@ export function App() {
                 <button
                   type="button"
                   className="btn-primary"
-                  onClick={() => setRegisterModalOpen(true)}
+                  onClick={() => navigate('/register')}
                 >
                   <span>REGISTER NOW</span>
                   <ArrowUpRight size={16} />
@@ -270,7 +271,7 @@ export function App() {
                     type="button"
                     className="cad-card-footer-btn"
                     style={{ background: 'transparent' }}
-                    onClick={() => setRegisterModalOpen(true)}
+                    onClick={() => navigate('/register')}
                     aria-label="Open THIRAN official registration details"
                   >
                     <ArrowUpRight size={17} />
@@ -616,7 +617,7 @@ export function App() {
                   <button
                     type="button"
                     className="btn-primary"
-                    onClick={() => setRegisterModalOpen(true)}
+                    onClick={() => navigate('/register')}
                   >
                     <span>REGISTER NOW</span>
                     <ArrowUpRight size={16} />
@@ -693,126 +694,6 @@ export function App() {
           </div>
         </div>
       </footer>
-
-      {/* Registration Modal */}
-      {registerModalOpen && (
-        <div
-          className="modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="register-modal-title"
-          onClick={() => setRegisterModalOpen(false)}
-        >
-          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'flex-start',
-                gap: '12px',
-              }}
-            >
-              <div>
-                <div className="section-eyebrow">EVENT REGISTRATION</div>
-                <h2
-                  id="register-modal-title"
-                  style={{
-                    fontFamily: 'var(--font-display)',
-                    fontSize: '1.5rem',
-                    margin: '6px 0 0',
-                    color: 'var(--ink-primary)',
-                  }}
-                >
-                  SIMULATHON 2027 · THIRAN
-                </h2>
-              </div>
-              <button
-                type="button"
-                aria-label="Close modal"
-                onClick={() => setRegisterModalOpen(false)}
-                style={{
-                  background: '#ffffff',
-                  border: '1px solid var(--border-light)',
-                  color: 'var(--ink-secondary)',
-                  borderRadius: '8px',
-                  padding: '6px',
-                }}
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <div
-              style={{
-                marginTop: '18px',
-                padding: '16px',
-                borderRadius: '10px',
-                background: 'var(--bg-soft)',
-                border: '1px solid var(--border-light)',
-                display: 'grid',
-                gap: '10px',
-                fontSize: '0.9rem',
-              }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px' }}>
-                <span style={{ color: 'var(--ink-secondary)' }}>Edition</span>
-                <strong>{EVENT_INFO.hardwareEdition}</strong>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px' }}>
-                <span style={{ color: 'var(--ink-secondary)' }}>Event Date</span>
-                <strong>{EVENT_INFO.dateFull}</strong>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px' }}>
-                <span style={{ color: 'var(--ink-secondary)' }}>Reporting Time</span>
-                <strong>{EVENT_INFO.timeWindow}</strong>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px' }}>
-                <span style={{ color: 'var(--ink-secondary)' }}>Total Prize Pool</span>
-                <strong style={{ color: 'var(--brand-blue)' }}>{EVENT_INFO.prizePoolAmount}</strong>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px' }}>
-                <span style={{ color: 'var(--ink-secondary)' }}>Venue</span>
-                <strong>{EVENT_INFO.venue}</strong>
-              </div>
-            </div>
-
-            <p
-              style={{
-                margin: '16px 0 20px',
-                color: 'var(--ink-secondary)',
-                fontSize: '0.88rem',
-                lineHeight: 1.6,
-              }}
-            >
-              Registrations are managed on the official THIRAN portal at{' '}
-              <strong style={{ color: 'var(--brand-blue)' }}>
-                {EVENT_INFO.registrationDisplay}
-              </strong>
-              .
-            </p>
-
-            <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-              <a
-                href={EVENT_INFO.registrationUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="btn-primary"
-                style={{ flex: 1 }}
-              >
-                <span>Open {EVENT_INFO.registrationDisplay}</span>
-                <ArrowUpRight size={16} />
-              </a>
-              <button
-                type="button"
-                className="btn-secondary"
-                onClick={() => setRegisterModalOpen(false)}
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
