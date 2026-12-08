@@ -4,6 +4,7 @@ import com.simulathon.config.AdminInitializationProperties;
 import com.simulathon.config.CorsProperties;
 import com.simulathon.config.JwtProperties;
 import com.simulathon.config.LoginRateLimitProperties;
+import com.simulathon.config.QuizProperties;
 import java.util.List;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -29,7 +30,8 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
     CorsProperties.class,
     JwtProperties.class,
     LoginRateLimitProperties.class,
-    AdminInitializationProperties.class
+    AdminInitializationProperties.class,
+    QuizProperties.class
 })
 public class SecurityConfig {
 

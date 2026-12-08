@@ -21,6 +21,8 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 @RestControllerAdvice
@@ -135,6 +137,71 @@ public class GlobalExceptionHandler {
         );
     }
 
+    @ExceptionHandler(QuizDomainException.class)
+    public ResponseEntity<ApiErrorResponse> handleQuizDomainException(
+        QuizDomainException ex,
+        HttpServletRequest request
+    ) {
+        return buildError(
+            HttpStatus.BAD_REQUEST,
+            ex.getMessage(),
+            request.getRequestURI(),
+            null
+        );
+    }
+
+    @ExceptionHandler(QuizConflictException.class)
+    public ResponseEntity<ApiErrorResponse> handleQuizConflictException(
+        QuizConflictException ex,
+        HttpServletRequest request
+    ) {
+        return buildError(
+            HttpStatus.CONFLICT,
+            ex.getMessage(),
+            request.getRequestURI(),
+            null
+        );
+    }
+
+    @ExceptionHandler(QuizAccessDeniedException.class)
+    public ResponseEntity<ApiErrorResponse> handleQuizAccessDeniedException(
+        QuizAccessDeniedException ex,
+        HttpServletRequest request
+    ) {
+        return buildError(
+            HttpStatus.FORBIDDEN,
+            ex.getMessage(),
+            request.getRequestURI(),
+            null
+        );
+    }
+
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<ApiErrorResponse> handleMaxUploadSizeExceeded(
+        MaxUploadSizeExceededException ex,
+        HttpServletRequest request
+    ) {
+        return buildError(
+            HttpStatus.PAYLOAD_TOO_LARGE,
+            "Uploaded file exceeds the maximum allowed size",
+            request.getRequestURI(),
+            null
+        );
+    }
+
+    @ExceptionHandler(MissingServletRequestPartException.class)
+    public ResponseEntity<ApiErrorResponse> handleMissingRequestPart(
+        MissingServletRequestPartException ex,
+        HttpServletRequest request
+    ) {
+        return buildError(
+            HttpStatus.BAD_REQUEST,
+            "Required multipart file part '" + ex.getRequestPartName() + "' is missing",
+            request.getRequestURI(),
+            null
+        );
+    }
+
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<ApiErrorResponse> handleDataIntegrityViolation(
         DataIntegrityViolationException ex,
@@ -163,6 +230,9 @@ public class GlobalExceptionHandler {
             }
             if (lower.contains("uk_admins_username")) {
                 return "An admin with this username already exists";
+            }
+            if (lower.contains("uk_quiz_attempts")) {
+                return "An active or duplicate quiz attempt already exists";
             }
         }
         return "Request conflicts with an existing record";
