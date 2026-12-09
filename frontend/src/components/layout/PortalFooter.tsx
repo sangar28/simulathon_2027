@@ -1,4 +1,5 @@
 import React from 'react';
+import { Link } from 'react-router-dom';
 import { EVENT_INFO } from '../../data/eventData';
 
 export interface PortalFooterProps {
@@ -22,17 +23,29 @@ export const PortalFooter: React.FC<PortalFooterProps> = ({ leftContent, rightCo
         </div>
         <div>
           {rightContent ?? (
-            <>
-              Official portal:{' '}
-              <a
-                href={EVENT_INFO.registrationUrl}
-                target="_blank"
-                rel="noreferrer"
-                style={{ color: 'var(--brand-blue)', fontWeight: 600 }}
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '14px' }}>
+              <span>
+                Official portal:{' '}
+                <a
+                  href={EVENT_INFO.registrationUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  style={{ color: 'var(--brand-blue)', fontWeight: 600 }}
+                >
+                  {EVENT_INFO.registrationDisplay}
+                </a>
+              </span>
+              <span aria-hidden="true" style={{ color: 'var(--border-medium)' }}>
+                |
+              </span>
+              <Link
+                to="/admin/login"
+                className="ds-focusable"
+                style={{ color: 'var(--ink-secondary)', fontWeight: 600 }}
               >
-                {EVENT_INFO.registrationDisplay}
-              </a>
-            </>
+                Admin Login
+              </Link>
+            </div>
           )}
         </div>
       </div>

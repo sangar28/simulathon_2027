@@ -15,6 +15,9 @@ public interface TeamPhaseStatusRepository extends JpaRepository<TeamPhaseStatus
 
     Optional<TeamPhaseStatus> findByTeamIdAndPhasePhaseCode(UUID teamId, PhaseCode phaseCode);
 
+    @EntityGraph(attributePaths = {"team", "phase"})
+    List<TeamPhaseStatus> findAllByOrderByPhaseDisplayOrderAsc();
+
     @EntityGraph(attributePaths = "phase")
     List<TeamPhaseStatus> findByTeamIdOrderByPhaseDisplayOrderAsc(UUID teamId);
 

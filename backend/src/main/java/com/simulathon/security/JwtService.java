@@ -2,6 +2,7 @@ package com.simulathon.security;
 
 import com.simulathon.config.JwtProperties;
 import com.simulathon.entity.Admin;
+import com.simulathon.entity.AdminRole;
 import com.simulathon.entity.Participant;
 import com.simulathon.entity.ParticipantRole;
 import com.simulathon.entity.Team;
@@ -101,6 +102,7 @@ public class JwtService {
         validateIssuanceConfiguration();
         Instant now = Instant.now(utcClock);
         Instant expiresAt = now.plusMillis(jwtProperties.getExpirationMs());
+        AdminRole adminRole = admin.getRole() != null ? admin.getRole() : AdminRole.ADMIN;
 
         return Jwts.builder()
             .subject(admin.getId().toString())
@@ -108,7 +110,7 @@ public class JwtService {
             .issuedAt(Date.from(now))
             .expiration(Date.from(expiresAt))
             .claim("accountType", "ADMIN")
-            .claim("role", "ADMIN")
+            .claim("role", adminRole.name())
             .claim("username", admin.getUsername())
             .signWith(resolveSigningKey(), Jwts.SIG.HS256)
             .compact();
@@ -149,14 +151,12 @@ public class JwtService {
         UUID userId = parseUuidClaim(subject, "subject");
 
         if ("ADMIN".equals(accountType)) {
-            if (!"ADMIN".equals(role)) {
-                throw new JwtException("Invalid admin role claim");
-            }
+            AdminRole adminRole = parseAdminRole(role);
             String username = claims.get("username", String.class);
             if (isBlank(username)) {
                 throw new JwtException("Missing admin username claim");
             }
-            return new AuthenticatedUser(userId, "ADMIN", "ADMIN", null, null, username);
+            return new AuthenticatedUser(userId, "ADMIN", adminRole.name(), null, null, username);
         }
 
         if ("PARTICIPANT".equals(accountType)) {
@@ -213,6 +213,14 @@ public class JwtService {
             return UUID.fromString(rawUuid);
         } catch (IllegalArgumentException ex) {
             throw new JwtException("Invalid UUID format in JWT claim: " + claimName, ex);
+        }
+    }
+
+    private AdminRole parseAdminRole(String role) {
+        try {
+            return AdminRole.valueOf(role);
+        } catch (IllegalArgumentException ex) {
+            throw new JwtException("Invalid admin role claim", ex);
         }
     }
 

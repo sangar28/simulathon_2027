@@ -1,5 +1,6 @@
 package com.simulathon.dto;
 
+import com.simulathon.entity.ExamViolationPolicy;
 import com.simulathon.entity.PhaseCode;
 import com.simulathon.entity.QuizStatus;
 import jakarta.validation.constraints.DecimalMin;
@@ -45,9 +46,63 @@ public record AdminQuizCreateRequest(
     Boolean randomizeQuestions,
     Boolean randomizeOptions,
     Boolean zeroForUnanswered,
-    Boolean resultsVisibleImmediately
+    Boolean resultsVisibleImmediately,
+    Boolean fullscreenRequired,
+    Boolean tabSwitchWarningsEnabled,
+    @Min(value = 0, message = "Maximum permitted violations cannot be negative")
+    @Max(value = 100, message = "Maximum permitted violations must not exceed 100")
+    Integer maxPermittedViolations,
+    ExamViolationPolicy violationResponsePolicy
 ) {
     public AdminQuizCreateRequest {
         title = title != null ? title.trim() : null;
+    }
+
+    public AdminQuizCreateRequest(
+        UUID phaseId,
+        PhaseCode phaseCode,
+        String title,
+        String description,
+        String instructions,
+        QuizStatus status,
+        Integer durationMinutes,
+        OffsetDateTime openAt,
+        OffsetDateTime closeAt,
+        BigDecimal totalMarks,
+        BigDecimal defaultMarksPerQuestion,
+        BigDecimal qualifyingMark,
+        Boolean negativeMarkingEnabled,
+        BigDecimal defaultNegativeMarks,
+        Integer maxAttempts,
+        Boolean randomizeQuestions,
+        Boolean randomizeOptions,
+        Boolean zeroForUnanswered,
+        Boolean resultsVisibleImmediately
+    ) {
+        this(
+            phaseId,
+            phaseCode,
+            title,
+            description,
+            instructions,
+            status,
+            durationMinutes,
+            openAt,
+            closeAt,
+            totalMarks,
+            defaultMarksPerQuestion,
+            qualifyingMark,
+            negativeMarkingEnabled,
+            defaultNegativeMarks,
+            maxAttempts,
+            randomizeQuestions,
+            randomizeOptions,
+            zeroForUnanswered,
+            resultsVisibleImmediately,
+            null,
+            null,
+            null,
+            null
+        );
     }
 }

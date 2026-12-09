@@ -1,5 +1,6 @@
 package com.simulathon.dto;
 
+import com.simulathon.entity.ExamViolationPolicy;
 import com.simulathon.entity.PhaseCode;
 import com.simulathon.entity.QuizStatus;
 import java.math.BigDecimal;
@@ -35,6 +36,10 @@ public record ParticipantQuizSummaryDto(
     int attemptsUsed,
     UUID activeAttemptId,
     OffsetDateTime activeAttemptDeadlineAt,
-    OffsetDateTime serverTime
+    OffsetDateTime serverTime,
+    boolean fullscreenRequired,
+    boolean tabSwitchWarningsEnabled,
+    int maxPermittedViolations,
+    ExamViolationPolicy violationResponsePolicy
 ) {
 }

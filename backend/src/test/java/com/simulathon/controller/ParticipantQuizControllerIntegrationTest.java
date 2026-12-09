@@ -625,6 +625,11 @@ class ParticipantQuizControllerIntegrationTest {
             .andExpect(jsonPath("$.teamAverageScore").value(2.75))
             .andExpect(jsonPath("$.meetsQualifyingMark").value(true))
             .andExpect(jsonPath("$.shortlistedForRound2").value(false))
+            .andExpect(jsonPath("$.hasCompletedAttempt").value(true))
+            .andExpect(jsonPath("$.totalRegisteredMembers").value(4))
+            .andExpect(jsonPath("$.completedAttemptsCount").value(2))
+            .andExpect(jsonPath("$.absentMembersCount").value(2))
+            .andExpect(jsonPath("$.totalScoreSum").value(11.0))
             .andReturn();
         assertNoCorrectAnswerLeak(resultView.getResponse().getContentAsString());
     }

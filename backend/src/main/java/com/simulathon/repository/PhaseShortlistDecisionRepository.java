@@ -18,5 +18,8 @@ public interface PhaseShortlistDecisionRepository extends JpaRepository<PhaseSho
 
     List<PhaseShortlistDecision> findBySourcePhaseIdOrderByDecidedAtDesc(UUID sourcePhaseId);
 
+    @EntityGraph(attributePaths = {"team", "decidedByAdmin", "sourcePhase", "targetPhase"})
+    List<PhaseShortlistDecision> findBySourcePhaseIdOrderByDecidedAtDescCreatedAtDesc(UUID sourcePhaseId);
+
     List<PhaseShortlistDecision> findByTeamPhaseStatusIdOrderByDecidedAtDesc(UUID teamPhaseStatusId);
 }

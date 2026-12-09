@@ -5,12 +5,14 @@ import com.simulathon.dto.CreateAdminRequest;
 import com.simulathon.dto.ResetAdminPasswordRequest;
 import com.simulathon.dto.UpdateAdminRequest;
 import com.simulathon.dto.UpdateAdminStatusRequest;
+import com.simulathon.security.AuthenticatedUser;
 import com.simulathon.service.AdminManagementService;
 import jakarta.validation.Valid;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -21,7 +23,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Authenticated administrator management endpoints accessible equally to any ADMIN.
+ * Authenticated SUPER_ADMIN endpoints for administrator account lifecycle management.
  */
 @RestController
 @RequestMapping("/api/v1/admin/admins")
@@ -34,8 +36,12 @@ public class AdminManagementController {
     }
 
     @PostMapping
-    public ResponseEntity<AdminResponseDto> createAdmin(@Valid @RequestBody CreateAdminRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(adminManagementService.createAdmin(request));
+    public ResponseEntity<AdminResponseDto> createAdmin(
+            @Valid @RequestBody CreateAdminRequest request,
+            @AuthenticationPrincipal AuthenticatedUser currentAdmin
+    ) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(adminManagementService.createAdmin(request, currentAdmin));
     }
 
     @GetMapping
@@ -59,9 +65,10 @@ public class AdminManagementController {
     @PatchMapping("/{id}/status")
     public ResponseEntity<AdminResponseDto> updateAdminStatus(
             @PathVariable UUID id,
-            @Valid @RequestBody UpdateAdminStatusRequest request
+            @Valid @RequestBody UpdateAdminStatusRequest request,
+            @AuthenticationPrincipal AuthenticatedUser currentAdmin
     ) {
-        return ResponseEntity.ok(adminManagementService.updateAdminStatus(id, request));
+        return ResponseEntity.ok(adminManagementService.updateAdminStatus(id, request, currentAdmin));
     }
 
     @PatchMapping("/{id}/password")

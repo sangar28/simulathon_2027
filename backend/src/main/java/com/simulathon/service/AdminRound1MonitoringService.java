@@ -9,6 +9,7 @@ import com.simulathon.dto.AdminShortlistHistoryEntryDto;
 import com.simulathon.dto.AdminTeamAttemptReviewResponse;
 import com.simulathon.dto.AdminTeamAttemptReviewResponse.AttemptDetailDto;
 import com.simulathon.dto.AdminTeamAttemptReviewResponse.MemberAttemptDto;
+import com.simulathon.dto.AdminTeamAttemptReviewResponse.SecurityEventDto;
 import com.simulathon.entity.Admin;
 import com.simulathon.entity.CompetitionPhase;
 import com.simulathon.entity.Participant;
@@ -16,6 +17,7 @@ import com.simulathon.entity.PhaseCode;
 import com.simulathon.entity.PhaseShortlistDecision;
 import com.simulathon.entity.Quiz;
 import com.simulathon.entity.QuizAttempt;
+import com.simulathon.entity.QuizAttemptEvent;
 import com.simulathon.entity.QuizAttemptStatus;
 import com.simulathon.entity.QuizStatus;
 import com.simulathon.entity.ShortlistDecisionType;
@@ -30,6 +32,7 @@ import com.simulathon.repository.AdminRepository;
 import com.simulathon.repository.CompetitionPhaseRepository;
 import com.simulathon.repository.ParticipantRepository;
 import com.simulathon.repository.PhaseShortlistDecisionRepository;
+import com.simulathon.repository.QuizAttemptEventRepository;
 import com.simulathon.repository.QuizAttemptRepository;
 import com.simulathon.repository.QuizRepository;
 import com.simulathon.repository.TeamPhaseStatusRepository;
@@ -44,6 +47,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -70,6 +74,7 @@ public class AdminRound1MonitoringService {
     private final TeamRepository teamRepository;
     private final ParticipantRepository participantRepository;
     private final QuizAttemptRepository attemptRepository;
+    private final QuizAttemptEventRepository eventRepository;
     private final TeamQuizResultRepository teamQuizResultRepository;
     private final TeamPhaseStatusRepository teamPhaseStatusRepository;
     private final PhaseShortlistDecisionRepository shortlistDecisionRepository;
@@ -87,6 +92,7 @@ public class AdminRound1MonitoringService {
         TeamRepository teamRepository,
         ParticipantRepository participantRepository,
         QuizAttemptRepository attemptRepository,
+        QuizAttemptEventRepository eventRepository,
         TeamQuizResultRepository teamQuizResultRepository,
         TeamPhaseStatusRepository teamPhaseStatusRepository,
         PhaseShortlistDecisionRepository shortlistDecisionRepository,
@@ -102,6 +108,7 @@ public class AdminRound1MonitoringService {
         this.teamRepository = teamRepository;
         this.participantRepository = participantRepository;
         this.attemptRepository = attemptRepository;
+        this.eventRepository = eventRepository;
         this.teamQuizResultRepository = teamQuizResultRepository;
         this.teamPhaseStatusRepository = teamPhaseStatusRepository;
         this.shortlistDecisionRepository = shortlistDecisionRepository;
@@ -117,6 +124,20 @@ public class AdminRound1MonitoringService {
     }
 
     public AdminQuizLeaderboardResponse getLeaderboard(UUID quizId, int page, int size) {
+        return getLeaderboard(quizId, null, null, null, null, null, null, page, size);
+    }
+
+    public AdminQuizLeaderboardResponse getLeaderboard(
+        UUID quizId,
+        String search,
+        String college,
+        String qualificationStatus,
+        String shortlistDecision,
+        String sortBy,
+        String sortDir,
+        int page,
+        int size
+    ) {
         if (page < 0) {
             throw new QuizDomainException("Page index must not be negative");
         }
@@ -233,10 +254,42 @@ public class AdminRound1MonitoringService {
                 ));
             }
 
-            long totalTeams = ranked.size();
+            List<String> availableColleges = ranked.stream()
+                .map(LeaderboardEntryDto::collegeName)
+                .filter(name -> name != null && !name.isBlank())
+                .distinct()
+                .sorted(String.CASE_INSENSITIVE_ORDER)
+                .toList();
+
+            long qualifiedTeamsCount = ranked.stream().filter(LeaderboardEntryDto::meetsQualifyingMark).count();
+            long shortlistedTeamsCount = ranked.stream().filter(e -> e.round1Status() == TeamPhaseEligibilityStatus.SHORTLISTED).count();
+            long rejectedTeamsCount = ranked.stream().filter(e -> e.round1Status() == TeamPhaseEligibilityStatus.REJECTED).count();
+            long pendingReviewTeamsCount = ranked.size() - shortlistedTeamsCount - rejectedTeamsCount;
+
+            String normalizedSearch = normalizeFilter(search);
+            String normalizedCollege = normalizeFilter(college);
+            String normalizedQualification = normalizeFilter(qualificationStatus);
+            String normalizedDecision = normalizeFilter(shortlistDecision);
+
+            List<LeaderboardEntryDto> filtered = new ArrayList<>(ranked.stream()
+                .filter(entry -> matchesLeaderboardFilters(
+                    entry,
+                    normalizedSearch,
+                    normalizedCollege,
+                    normalizedQualification,
+                    normalizedDecision
+                ))
+                .toList());
+
+            Comparator<LeaderboardEntryDto> displayComparator = resolveLeaderboardComparator(sortBy, sortDir);
+            if (displayComparator != null) {
+                filtered.sort(displayComparator);
+            }
+
+            long totalTeams = filtered.size();
             int totalPages = totalTeams == 0 ? 0 : (int) Math.ceil((double) totalTeams / size);
-            int fromIdx = Math.min(page * size, ranked.size());
-            int toIdx = Math.min(fromIdx + size, ranked.size());
+            int fromIdx = Math.min(page * size, filtered.size());
+            int toIdx = Math.min(fromIdx + size, filtered.size());
 
             return new AdminQuizLeaderboardResponse(
                 quiz.getId(),
@@ -247,7 +300,12 @@ public class AdminRound1MonitoringService {
                 size,
                 totalTeams,
                 totalPages,
-                ranked.subList(fromIdx, toIdx)
+                filtered.subList(fromIdx, toIdx),
+                availableColleges,
+                qualifiedTeamsCount,
+                shortlistedTeamsCount,
+                rejectedTeamsCount,
+                pendingReviewTeamsCount
             );
         });
     }
@@ -282,14 +340,35 @@ public class AdminRound1MonitoringService {
             assertTeamInPhase(team, quiz.getPhase());
 
             List<Participant> members = participantRepository.findByTeamIdOrderByRoleAscFullNameAsc(teamId);
-            Map<UUID, List<QuizAttempt>> attemptsByParticipant = attemptRepository
-                .findByQuizIdAndTeamIdOrderByStartedAtAsc(quizId, teamId)
+            List<QuizAttempt> teamAttempts = attemptRepository.findByQuizIdAndTeamIdOrderByStartedAtAsc(quizId, teamId);
+            Map<UUID, List<QuizAttempt>> attemptsByParticipant = teamAttempts
                 .stream()
                 .collect(Collectors.groupingBy(a -> a.getParticipant().getId()));
+
+            List<UUID> attemptIds = teamAttempts.stream().map(QuizAttempt::getId).toList();
+            Map<UUID, List<SecurityEventDto>> securityEventsByAttempt = attemptIds.isEmpty()
+                ? Map.of()
+                : eventRepository.findByAttemptIdInOrderByOccurredAtAsc(attemptIds).stream()
+                    .filter(evt -> evt.getEventType().isAdminSecurityTimelineSignal())
+                    .collect(Collectors.groupingBy(
+                        evt -> evt.getAttempt().getId(),
+                        Collectors.mapping(
+                            evt -> new SecurityEventDto(
+                                evt.getId(),
+                                evt.getEventType(),
+                                evt.getSeverity(),
+                                evt.getEventDetails(),
+                                evt.getOccurredAt()
+                            ),
+                            Collectors.toList()
+                        )
+                    ));
 
             List<MemberAttemptDto> memberDtos = new ArrayList<>(members.size());
             int attemptedMembersCount = 0;
             int completedAttemptsCount = 0;
+            int teamTotalSecurityEvents = 0;
+            int teamFlaggedAttemptsCount = 0;
             BigDecimal totalScoreSum = BigDecimal.ZERO;
 
             for (Participant member : members) {
@@ -330,6 +409,21 @@ public class AdminRound1MonitoringService {
                     effectiveStatus = memberAttempts.getLast().getStatus().name();
                 }
 
+                int memberSecurityEvents = 0;
+                int memberTabSwitches = 0;
+                int memberFullscreenExits = 0;
+                boolean memberFlagged = false;
+                for (QuizAttempt a : memberAttempts) {
+                    memberSecurityEvents += a.getSuspiciousEventCount();
+                    memberTabSwitches += a.getTabSwitchCount();
+                    memberFullscreenExits += a.getFullscreenExitCount();
+                    if (a.isFlaggedForReview()) {
+                        memberFlagged = true;
+                        teamFlaggedAttemptsCount++;
+                    }
+                }
+                teamTotalSecurityEvents += memberSecurityEvents;
+
                 List<AttemptDetailDto> attemptDetails = memberAttempts.stream()
                     .map(a -> new AttemptDetailDto(
                         a.getId(),
@@ -343,7 +437,13 @@ public class AdminRound1MonitoringService {
                         a.getTotalQuestions(),
                         a.getScore(),
                         a.getMaxPossibleScore(),
-                        countedId != null && countedId.equals(a.getId())
+                        countedId != null && countedId.equals(a.getId()),
+                        a.getSuspiciousEventCount(),
+                        a.getTabSwitchCount(),
+                        a.getFullscreenExitCount(),
+                        a.isFlaggedForReview(),
+                        a.getReviewFlagReason(),
+                        securityEventsByAttempt.getOrDefault(a.getId(), List.of())
                     ))
                     .toList();
 
@@ -357,7 +457,11 @@ public class AdminRound1MonitoringService {
                     countedId,
                     countedNumber,
                     countedScore,
-                    attemptDetails
+                    attemptDetails,
+                    memberSecurityEvents,
+                    memberTabSwitches,
+                    memberFullscreenExits,
+                    memberFlagged
                 ));
             }
 
@@ -393,7 +497,10 @@ public class AdminRound1MonitoringService {
                 meetsQualifying,
                 round1Status.map(TeamPhaseStatus::getEligibilityStatus).orElse(TeamPhaseEligibilityStatus.ELIGIBLE),
                 round1Status.map(TeamPhaseStatus::isShortlistedForNextRound).orElse(false),
-                memberDtos
+                memberDtos,
+                teamTotalSecurityEvents,
+                teamFlaggedAttemptsCount,
+                teamFlaggedAttemptsCount > 0
             );
         });
     }
@@ -496,25 +603,132 @@ public class AdminRound1MonitoringService {
             return shortlistDecisionRepository
                 .findByTeamIdAndSourcePhaseIdOrderByDecidedAtAscCreatedAtAsc(team.getId(), sourcePhase.getId())
                 .stream()
-                .map(entry -> new AdminShortlistHistoryEntryDto(
-                    entry.getId(),
-                    team.getId(),
-                    team.getTeamRegistrationId(),
-                    team.getTeamName(),
-                    entry.getSourcePhase().getPhaseCode(),
-                    entry.getTargetPhase() != null ? entry.getTargetPhase().getPhaseCode() : null,
-                    entry.getDecision(),
-                    entry.getPreviousStatus(),
-                    entry.getNewStatus(),
-                    entry.getReferenceScore(),
-                    entry.getQualifyingThresholdSnapshot(),
-                    entry.getRemarks(),
-                    entry.getDecidedByAdmin().getId(),
-                    entry.getDecidedByAdmin().getUsername(),
-                    entry.getDecidedAt()
-                ))
+                .map(entry -> toHistoryEntryDto(entry, team))
                 .toList();
         });
+    }
+
+    public List<AdminShortlistHistoryEntryDto> listPhaseShortlistHistory(PhaseCode sourcePhaseCode) {
+        if (sourcePhaseCode != PhaseCode.ROUND_1) {
+            throw new QuizDomainException("Shortlist history is only supported for source phase ROUND_1");
+        }
+        return readOnlyTransaction.execute(status -> {
+            CompetitionPhase sourcePhase = phaseRepository.findByPhaseCode(PhaseCode.ROUND_1)
+                .orElseThrow(() -> new ResourceNotFoundException("Competition phase ROUND_1 is not configured"));
+
+            return shortlistDecisionRepository
+                .findBySourcePhaseIdOrderByDecidedAtDescCreatedAtDesc(sourcePhase.getId())
+                .stream()
+                .map(entry -> toHistoryEntryDto(entry, entry.getTeam()))
+                .toList();
+        });
+    }
+
+    private AdminShortlistHistoryEntryDto toHistoryEntryDto(PhaseShortlistDecision entry, Team team) {
+        return new AdminShortlistHistoryEntryDto(
+            entry.getId(),
+            team.getId(),
+            team.getTeamRegistrationId(),
+            team.getTeamName(),
+            entry.getSourcePhase().getPhaseCode(),
+            entry.getTargetPhase() != null ? entry.getTargetPhase().getPhaseCode() : null,
+            entry.getDecision(),
+            entry.getPreviousStatus(),
+            entry.getNewStatus(),
+            entry.getReferenceScore(),
+            entry.getQualifyingThresholdSnapshot(),
+            entry.getRemarks(),
+            entry.getDecidedByAdmin().getId(),
+            entry.getDecidedByAdmin().getUsername(),
+            entry.getDecidedAt()
+        );
+    }
+
+    private boolean matchesLeaderboardFilters(
+        LeaderboardEntryDto entry,
+        String search,
+        String college,
+        String qualificationStatus,
+        String shortlistDecision
+    ) {
+        if (search != null) {
+            String regId = entry.teamRegistrationId() != null
+                ? entry.teamRegistrationId().toLowerCase(Locale.ROOT)
+                : "";
+            String teamName = entry.teamName() != null
+                ? entry.teamName().toLowerCase(Locale.ROOT)
+                : "";
+            if (!regId.contains(search) && !teamName.contains(search)) {
+                return false;
+            }
+        }
+        if (college != null) {
+            String teamCollege = entry.collegeName() != null
+                ? entry.collegeName().toLowerCase(Locale.ROOT)
+                : "";
+            if (!teamCollege.equals(college)) {
+                return false;
+            }
+        }
+        if (qualificationStatus != null && !"all".equals(qualificationStatus)) {
+            if ("meets_qualifying".equals(qualificationStatus) && !entry.meetsQualifyingMark()) {
+                return false;
+            }
+            if ("below_qualifying".equals(qualificationStatus) && entry.meetsQualifyingMark()) {
+                return false;
+            }
+        }
+        if (shortlistDecision != null && !"all".equals(shortlistDecision)) {
+            if ("shortlisted".equals(shortlistDecision)
+                && entry.round1Status() != TeamPhaseEligibilityStatus.SHORTLISTED) {
+                return false;
+            }
+            if ("rejected".equals(shortlistDecision)
+                && entry.round1Status() != TeamPhaseEligibilityStatus.REJECTED) {
+                return false;
+            }
+            if ("pending_review".equals(shortlistDecision)
+                && (entry.round1Status() == TeamPhaseEligibilityStatus.SHORTLISTED
+                    || entry.round1Status() == TeamPhaseEligibilityStatus.REJECTED)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private Comparator<LeaderboardEntryDto> resolveLeaderboardComparator(String sortBy, String sortDir) {
+        if (sortBy == null || sortBy.isBlank()) {
+            return null;
+        }
+        String normalizedField = sortBy.trim().toUpperCase(Locale.ROOT);
+        boolean descending = "DESC".equalsIgnoreCase(sortDir);
+
+        Comparator<LeaderboardEntryDto> base = switch (normalizedField) {
+            case "TEAM_AVERAGE_SCORE" -> Comparator
+                .comparing(LeaderboardEntryDto::teamAverageScore)
+                .thenComparing(LeaderboardEntryDto::totalScoreSum)
+                .thenComparing(LeaderboardEntryDto::teamRegistrationId);
+            case "TEAM_NAME" -> Comparator
+                .comparing(LeaderboardEntryDto::teamName, String.CASE_INSENSITIVE_ORDER)
+                .thenComparing(LeaderboardEntryDto::teamRegistrationId);
+            case "TEAM_REGISTRATION_ID" -> Comparator
+                .comparing(LeaderboardEntryDto::teamRegistrationId, String.CASE_INSENSITIVE_ORDER);
+            case "COMPLETED_ATTEMPTS" -> Comparator
+                .comparingInt(LeaderboardEntryDto::completedAttemptsCount)
+                .thenComparing(LeaderboardEntryDto::teamAverageScore)
+                .thenComparing(LeaderboardEntryDto::teamRegistrationId);
+            default -> Comparator.comparingInt(LeaderboardEntryDto::rank);
+        };
+
+        return descending ? base.reversed() : base;
+    }
+
+    private String normalizeFilter(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String trimmed = raw.trim().toLowerCase(Locale.ROOT);
+        return trimmed.isEmpty() ? null : trimmed;
     }
 
     private List<Team> resolveParticipatingTeams(

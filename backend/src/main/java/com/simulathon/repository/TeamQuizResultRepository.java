@@ -23,4 +23,6 @@ public interface TeamQuizResultRepository extends JpaRepository<TeamQuizResult, 
 
     @EntityGraph(attributePaths = "team")
     List<TeamQuizResult> findByQuizIdOrderByTeamAverageScoreDescTotalScoreSumDescCalculatedAtAsc(UUID quizId);
+
+    long countByQuizId(UUID quizId);
 }

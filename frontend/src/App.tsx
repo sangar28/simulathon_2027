@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   Activity,
   ArrowRight,
@@ -681,16 +681,27 @@ export function App() {
             </strong>{' '}
             — {EVENT_INFO.department}, {EVENT_INFO.venueFull}
           </div>
-          <div>
-            Official portal:{' '}
-            <a
-              href={EVENT_INFO.registrationUrl}
-              target="_blank"
-              rel="noreferrer"
-              style={{ color: 'var(--brand-blue)', fontWeight: 600 }}
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '14px' }}>
+            <span>
+              Official portal:{' '}
+              <a
+                href={EVENT_INFO.registrationUrl}
+                target="_blank"
+                rel="noreferrer"
+                style={{ color: 'var(--brand-blue)', fontWeight: 600 }}
+              >
+                {EVENT_INFO.registrationDisplay}
+              </a>
+            </span>
+            <span aria-hidden="true" style={{ color: 'var(--border-medium)' }}>
+              |
+            </span>
+            <Link
+              to="/admin/login"
+              style={{ color: 'var(--ink-secondary)', fontWeight: 600 }}
             >
-              {EVENT_INFO.registrationDisplay}
-            </a>
+              Admin Login
+            </Link>
           </div>
         </div>
       </footer>

@@ -20,6 +20,9 @@ public class QuizProperties {
     @Valid
     private ExpirySweeper expirySweeper = new ExpirySweeper();
 
+    @Valid
+    private ExamSecuritySettings securitySettings = new ExamSecuritySettings();
+
     public ImportSettings getImportSettings() {
         return importSettings;
     }
@@ -34,6 +37,51 @@ public class QuizProperties {
 
     public void setExpirySweeper(ExpirySweeper expirySweeper) {
         this.expirySweeper = expirySweeper;
+    }
+
+    public ExamSecuritySettings getSecuritySettings() {
+        return securitySettings;
+    }
+
+    public void setSecuritySettings(ExamSecuritySettings securitySettings) {
+        this.securitySettings = securitySettings;
+    }
+
+    public static class ExamSecuritySettings {
+
+        private boolean rateLimitEnabled = true;
+
+        @Min(value = 1, message = "maxEventsPerMinutePerAttempt must be at least 1")
+        @Max(value = 500, message = "maxEventsPerMinutePerAttempt must not exceed 500")
+        private int maxEventsPerMinutePerAttempt = 24;
+
+        @Min(value = 0, message = "duplicateWindowSeconds cannot be negative")
+        @Max(value = 60, message = "duplicateWindowSeconds must not exceed 60")
+        private int duplicateWindowSeconds = 2;
+
+        public boolean isRateLimitEnabled() {
+            return rateLimitEnabled;
+        }
+
+        public void setRateLimitEnabled(boolean rateLimitEnabled) {
+            this.rateLimitEnabled = rateLimitEnabled;
+        }
+
+        public int getMaxEventsPerMinutePerAttempt() {
+            return maxEventsPerMinutePerAttempt;
+        }
+
+        public void setMaxEventsPerMinutePerAttempt(int maxEventsPerMinutePerAttempt) {
+            this.maxEventsPerMinutePerAttempt = maxEventsPerMinutePerAttempt;
+        }
+
+        public int getDuplicateWindowSeconds() {
+            return duplicateWindowSeconds;
+        }
+
+        public void setDuplicateWindowSeconds(int duplicateWindowSeconds) {
+            this.duplicateWindowSeconds = duplicateWindowSeconds;
+        }
     }
 
     public static class ImportSettings {

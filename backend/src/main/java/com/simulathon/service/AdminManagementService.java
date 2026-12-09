@@ -6,10 +6,12 @@ import com.simulathon.dto.ResetAdminPasswordRequest;
 import com.simulathon.dto.UpdateAdminRequest;
 import com.simulathon.dto.UpdateAdminStatusRequest;
 import com.simulathon.entity.Admin;
+import com.simulathon.entity.AdminRole;
 import com.simulathon.exception.DuplicateResourceException;
 import com.simulathon.exception.InvalidAdminOperationException;
 import com.simulathon.exception.ResourceNotFoundException;
 import com.simulathon.repository.AdminRepository;
+import com.simulathon.security.AuthenticatedUser;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -21,13 +23,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Manages administrator accounts under a unified, equal-privilege ADMIN role.
+ * Manages administrator accounts under SUPER_ADMIN / ADMIN role separation.
  */
 @Service
 public class AdminManagementService {
 
     private static final Logger log = LoggerFactory.getLogger(AdminManagementService.class);
-    private static final String ADMIN_ROLE = "ADMIN";
 
     private final AdminRepository adminRepository;
     private final PasswordEncoder passwordEncoder;
@@ -39,6 +40,11 @@ public class AdminManagementService {
 
     @Transactional
     public AdminResponseDto createAdmin(CreateAdminRequest request) {
+        return createAdmin(request, null);
+    }
+
+    @Transactional
+    public AdminResponseDto createAdmin(CreateAdminRequest request, AuthenticatedUser actor) {
         String normalizedUsername = normalizeUsername(request.username());
 
         if (adminRepository.existsByUsernameIgnoreCase(normalizedUsername)) {
@@ -48,10 +54,16 @@ public class AdminManagementService {
         Admin admin = new Admin();
         admin.setUsername(normalizedUsername);
         admin.setPasswordHash(passwordEncoder.encode(request.password()));
+        admin.setRole(AdminRole.ADMIN);
         admin.setActive(true);
 
         Admin saved = adminRepository.saveAndFlush(admin);
-        log.info("Created admin account with id {}", saved.getId());
+        log.info(
+            "AUDIT admin_created actorAdminId={} targetAdminId={} role={}",
+            actor != null ? actor.id() : null,
+            saved.getId(),
+            saved.getRole()
+        );
         return toResponse(saved);
     }
 
@@ -86,16 +98,38 @@ public class AdminManagementService {
 
     @Transactional
     public AdminResponseDto updateAdminStatus(UUID id, UpdateAdminStatusRequest request) {
+        return updateAdminStatus(id, request, null);
+    }
+
+    @Transactional
+    public AdminResponseDto updateAdminStatus(
+            UUID id,
+            UpdateAdminStatusRequest request,
+            AuthenticatedUser actor
+    ) {
         Admin admin = findAdminOrThrow(id);
         boolean targetActive = Boolean.TRUE.equals(request.active());
 
+        if (!targetActive && actor != null && actor.id() != null && actor.id().equals(id)) {
+            throw new InvalidAdminOperationException("You cannot disable your own administrator account");
+        }
+
         if (!targetActive && admin.isActive()) {
+            if (admin.getRole() == AdminRole.SUPER_ADMIN) {
+                ensureNotFinalActiveSuperAdmin();
+            }
             ensureNotFinalActiveAdmin();
         }
 
         admin.setActive(targetActive);
         Admin saved = adminRepository.saveAndFlush(admin);
-        log.info("Updated active status for admin {} to {}", saved.getId(), saved.isActive());
+        log.info(
+            "AUDIT admin_status_updated actorAdminId={} targetAdminId={} role={} active={}",
+            actor != null ? actor.id() : null,
+            saved.getId(),
+            saved.getRole(),
+            saved.isActive()
+        );
         return toResponse(saved);
     }
 
@@ -110,12 +144,33 @@ public class AdminManagementService {
 
     @Transactional
     public void deleteAdmin(UUID id) {
+        deleteAdmin(id, null);
+    }
+
+    @Transactional
+    public void deleteAdmin(UUID id, AuthenticatedUser actor) {
+        if (actor != null && actor.id() != null && actor.id().equals(id)) {
+            throw new InvalidAdminOperationException("You cannot delete your own administrator account");
+        }
         Admin admin = findAdminOrThrow(id);
         if (admin.isActive()) {
+            if (admin.getRole() == AdminRole.SUPER_ADMIN) {
+                ensureNotFinalActiveSuperAdmin();
+            }
             ensureNotFinalActiveAdmin();
         }
         adminRepository.delete(admin);
-        log.info("Deleted admin account with id {}", id);
+        log.info("AUDIT admin_deleted actorAdminId={} targetAdminId={}", actor != null ? actor.id() : null, id);
+    }
+
+    private void ensureNotFinalActiveSuperAdmin() {
+        List<Admin> lockedSuperAdmins = adminRepository.findAllActiveByRoleForUpdate(AdminRole.SUPER_ADMIN);
+        long activeSuperCount = !lockedSuperAdmins.isEmpty()
+            ? lockedSuperAdmins.size()
+            : adminRepository.countByRoleAndActiveTrue(AdminRole.SUPER_ADMIN);
+        if (activeSuperCount <= 1) {
+            throw new InvalidAdminOperationException("Cannot deactivate or delete the final active super admin account");
+        }
     }
 
     private void ensureNotFinalActiveAdmin() {
@@ -136,10 +191,11 @@ public class AdminManagementService {
     }
 
     private AdminResponseDto toResponse(Admin admin) {
+        AdminRole resolvedRole = admin.getRole() != null ? admin.getRole() : AdminRole.ADMIN;
         return new AdminResponseDto(
                 admin.getId(),
                 admin.getUsername(),
-                ADMIN_ROLE,
+                resolvedRole.name(),
                 admin.isActive(),
                 admin.getCreatedAt(),
                 admin.getUpdatedAt()

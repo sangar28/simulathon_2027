@@ -1,5 +1,6 @@
 package com.simulathon.dto;
 
+import com.simulathon.entity.ExamViolationPolicy;
 import com.simulathon.entity.QuizStatus;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Max;
@@ -51,9 +52,61 @@ public record AdminQuizUpdateRequest(
     Boolean zeroForUnanswered,
     @NotNull(message = "Results visible immediately flag is required")
     Boolean resultsVisibleImmediately,
-    Boolean resultsPublished
+    Boolean resultsPublished,
+    Boolean fullscreenRequired,
+    Boolean tabSwitchWarningsEnabled,
+    @Min(value = 0, message = "Maximum permitted violations cannot be negative")
+    @Max(value = 100, message = "Maximum permitted violations must not exceed 100")
+    Integer maxPermittedViolations,
+    ExamViolationPolicy violationResponsePolicy
 ) {
     public AdminQuizUpdateRequest {
         title = title != null ? title.trim() : null;
+    }
+
+    public AdminQuizUpdateRequest(
+        String title,
+        String description,
+        String instructions,
+        QuizStatus status,
+        Integer durationMinutes,
+        OffsetDateTime openAt,
+        OffsetDateTime closeAt,
+        BigDecimal totalMarks,
+        BigDecimal defaultMarksPerQuestion,
+        BigDecimal qualifyingMark,
+        Boolean negativeMarkingEnabled,
+        BigDecimal defaultNegativeMarks,
+        Integer maxAttempts,
+        Boolean randomizeQuestions,
+        Boolean randomizeOptions,
+        Boolean zeroForUnanswered,
+        Boolean resultsVisibleImmediately,
+        Boolean resultsPublished
+    ) {
+        this(
+            title,
+            description,
+            instructions,
+            status,
+            durationMinutes,
+            openAt,
+            closeAt,
+            totalMarks,
+            defaultMarksPerQuestion,
+            qualifyingMark,
+            negativeMarkingEnabled,
+            defaultNegativeMarks,
+            maxAttempts,
+            randomizeQuestions,
+            randomizeOptions,
+            zeroForUnanswered,
+            resultsVisibleImmediately,
+            resultsPublished,
+            null,
+            null,
+            null,
+            null
+        );
     }
 }

@@ -14,10 +14,12 @@ import com.simulathon.dto.ResetAdminPasswordRequest;
 import com.simulathon.dto.UpdateAdminRequest;
 import com.simulathon.dto.UpdateAdminStatusRequest;
 import com.simulathon.entity.Admin;
+import com.simulathon.entity.AdminRole;
 import com.simulathon.exception.DuplicateResourceException;
 import com.simulathon.exception.InvalidAdminOperationException;
 import com.simulathon.exception.ResourceNotFoundException;
 import com.simulathon.repository.AdminRepository;
+import com.simulathon.security.AuthenticatedUser;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -64,8 +66,8 @@ class AdminManagementServiceTest {
         UUID firstId = UUID.randomUUID();
         UUID secondId = UUID.randomUUID();
 
-        Admin first = adminEntity(firstId, "admin_one", true);
-        Admin second = adminEntity(secondId, "admin_two", true);
+        Admin first = adminEntity(firstId, "admin_one", AdminRole.ADMIN, true);
+        Admin second = adminEntity(secondId, "admin_two", AdminRole.ADMIN, true);
 
         when(repo.existsByUsernameIgnoreCase("admin_one")).thenReturn(true);
         when(repo.findById(secondId)).thenReturn(Optional.of(second));
@@ -86,8 +88,9 @@ class AdminManagementServiceTest {
         UUID firstId = UUID.randomUUID();
         UUID secondId = UUID.randomUUID();
 
-        Admin first = adminEntity(firstId, "admin_one", true);
-        Admin second = adminEntity(secondId, "admin_two", true);
+        Admin first = adminEntity(firstId, "super_admin_one", AdminRole.SUPER_ADMIN, true);
+        Admin second = adminEntity(secondId, "admin_two", AdminRole.ADMIN, true);
+        AuthenticatedUser actor = new AuthenticatedUser(firstId, "ADMIN", "SUPER_ADMIN", null, null, "super_admin_one");
 
         when(repo.findById(firstId)).thenReturn(Optional.of(first));
         when(repo.findById(secondId)).thenReturn(Optional.of(second));
@@ -95,21 +98,25 @@ class AdminManagementServiceTest {
 
         AdminManagementService service = new AdminManagementService(repo, passwordEncoder);
 
-        // Only 1 active admin -> deactivation and deletion must both be blocked
-        when(repo.findAllActiveForUpdate()).thenReturn(List.of(first));
+        // Self-deactivation must be rejected even if other active admins exist
+        when(repo.findAllActiveByRoleForUpdate(AdminRole.SUPER_ADMIN)).thenReturn(List.of(first));
+        when(repo.findAllActiveForUpdate()).thenReturn(List.of(first, second));
+        assertThatThrownBy(() -> service.updateAdminStatus(firstId, new UpdateAdminStatusRequest(false), actor))
+                .isInstanceOf(InvalidAdminOperationException.class);
+
+        // Only 1 active super admin -> deactivation and deletion without actor must also be blocked
         assertThatThrownBy(() -> service.updateAdminStatus(firstId, new UpdateAdminStatusRequest(false)))
                 .isInstanceOf(InvalidAdminOperationException.class);
         assertThatThrownBy(() -> service.deleteAdmin(firstId))
                 .isInstanceOf(InvalidAdminOperationException.class);
         verify(repo, never()).delete(any());
 
-        // 2 active admins -> deactivating second succeeds cleanly
-        when(repo.findAllActiveForUpdate()).thenReturn(List.of(first, second));
-        AdminResponseDto deactivated = service.updateAdminStatus(secondId, new UpdateAdminStatusRequest(false));
+        // Super admin deactivating regular admin succeeds cleanly
+        AdminResponseDto deactivated = service.updateAdminStatus(secondId, new UpdateAdminStatusRequest(false), actor);
         assertThat(deactivated.active()).isFalse();
 
         // Reactivating second also succeeds
-        AdminResponseDto reactivated = service.updateAdminStatus(secondId, new UpdateAdminStatusRequest(true));
+        AdminResponseDto reactivated = service.updateAdminStatus(secondId, new UpdateAdminStatusRequest(true), actor);
         assertThat(reactivated.active()).isTrue();
     }
 
@@ -119,7 +126,7 @@ class AdminManagementServiceTest {
         UUID id = UUID.randomUUID();
         UUID missingId = UUID.randomUUID();
 
-        Admin admin = adminEntity(id, "ops_admin", true);
+        Admin admin = adminEntity(id, "ops_admin", AdminRole.ADMIN, true);
         admin.setPasswordHash(passwordEncoder.encode("OldPassword#1"));
 
         when(repo.findById(id)).thenReturn(Optional.of(admin));
@@ -136,11 +143,12 @@ class AdminManagementServiceTest {
                 .isInstanceOf(ResourceNotFoundException.class);
     }
 
-    private Admin adminEntity(UUID id, String username, boolean active) {
+    private Admin adminEntity(UUID id, String username, AdminRole role, boolean active) {
         Admin admin = new Admin();
         admin.setId(id);
         admin.setUsername(username);
         admin.setPasswordHash(passwordEncoder.encode("InitialPass#2027"));
+        admin.setRole(role);
         admin.setActive(active);
         admin.setCreatedAt(OffsetDateTime.now(ZoneOffset.UTC));
         admin.setUpdatedAt(OffsetDateTime.now(ZoneOffset.UTC));

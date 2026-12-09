@@ -127,6 +127,21 @@ public class QuizAttempt {
     @Column(name = "suspicious_event_count", nullable = false)
     private int suspiciousEventCount = 0;
 
+    @Column(name = "flagged_for_review", nullable = false)
+    private boolean flaggedForReview = false;
+
+    @Size(max = 255)
+    @Column(name = "review_flag_reason", length = 255)
+    private String reviewFlagReason;
+
+    @Min(value = 0)
+    @Column(name = "tab_switch_count", nullable = false)
+    private int tabSwitchCount = 0;
+
+    @Min(value = 0)
+    @Column(name = "fullscreen_exit_count", nullable = false)
+    private int fullscreenExitCount = 0;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;
 
@@ -329,6 +344,38 @@ public class QuizAttempt {
 
     public void setSuspiciousEventCount(int suspiciousEventCount) {
         this.suspiciousEventCount = suspiciousEventCount;
+    }
+
+    public boolean isFlaggedForReview() {
+        return flaggedForReview;
+    }
+
+    public void setFlaggedForReview(boolean flaggedForReview) {
+        this.flaggedForReview = flaggedForReview;
+    }
+
+    public String getReviewFlagReason() {
+        return reviewFlagReason;
+    }
+
+    public void setReviewFlagReason(String reviewFlagReason) {
+        this.reviewFlagReason = reviewFlagReason;
+    }
+
+    public int getTabSwitchCount() {
+        return tabSwitchCount;
+    }
+
+    public void setTabSwitchCount(int tabSwitchCount) {
+        this.tabSwitchCount = tabSwitchCount;
+    }
+
+    public int getFullscreenExitCount() {
+        return fullscreenExitCount;
+    }
+
+    public void setFullscreenExitCount(int fullscreenExitCount) {
+        this.fullscreenExitCount = fullscreenExitCount;
     }
 
     public OffsetDateTime getCreatedAt() {

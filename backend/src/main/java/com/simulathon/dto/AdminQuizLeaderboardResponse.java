@@ -15,7 +15,12 @@ public record AdminQuizLeaderboardResponse(
     int size,
     long totalTeams,
     int totalPages,
-    List<LeaderboardEntryDto> entries
+    List<LeaderboardEntryDto> entries,
+    List<String> availableColleges,
+    long qualifiedTeamsCount,
+    long shortlistedTeamsCount,
+    long rejectedTeamsCount,
+    long pendingReviewTeamsCount
 ) {
     public record LeaderboardEntryDto(
         int rank,

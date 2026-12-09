@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.simulathon.config.JwtProperties;
 import com.simulathon.entity.Admin;
+import com.simulathon.entity.AdminRole;
 import com.simulathon.entity.Participant;
 import com.simulathon.entity.ParticipantRole;
 import com.simulathon.entity.Team;
@@ -91,6 +92,16 @@ class JwtServiceTest {
         assertThat(parsed.toAuthorities())
                 .extracting(GrantedAuthority::getAuthority)
                 .containsExactly("ROLE_ADMIN");
+
+        Admin superAdmin = new Admin();
+        superAdmin.setId(UUID.randomUUID());
+        superAdmin.setUsername("root_super");
+        superAdmin.setRole(AdminRole.SUPER_ADMIN);
+        AuthenticatedUser parsedSuper = jwtService.parseAndValidate(jwtService.generateAdminToken(superAdmin));
+        assertThat(parsedSuper.role()).isEqualTo("SUPER_ADMIN");
+        assertThat(parsedSuper.toAuthorities())
+                .extracting(GrantedAuthority::getAuthority)
+                .containsExactlyInAnyOrder("ROLE_SUPER_ADMIN", "ROLE_ADMIN");
     }
 
     @Test

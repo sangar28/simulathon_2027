@@ -1,5 +1,6 @@
 package com.simulathon.dto;
 
+import com.simulathon.entity.ExamViolationPolicy;
 import com.simulathon.entity.PhaseCode;
 import com.simulathon.entity.QuizStatus;
 import java.math.BigDecimal;
@@ -33,6 +34,10 @@ public record AdminQuizResponse(
     long activeQuestionCount,
     long attemptCount,
     OffsetDateTime createdAt,
-    OffsetDateTime updatedAt
+    OffsetDateTime updatedAt,
+    boolean fullscreenRequired,
+    boolean tabSwitchWarningsEnabled,
+    int maxPermittedViolations,
+    ExamViolationPolicy violationResponsePolicy
 ) {
 }

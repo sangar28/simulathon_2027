@@ -73,4 +73,11 @@ public class AdminPhaseController {
     ) {
         return ResponseEntity.ok(monitoringService.getShortlistHistory(phaseCode, teamId));
     }
+
+    @GetMapping("/{phaseCode}/shortlist-history")
+    public ResponseEntity<List<AdminShortlistHistoryEntryDto>> listPhaseShortlistHistory(
+        @PathVariable PhaseCode phaseCode
+    ) {
+        return ResponseEntity.ok(monitoringService.listPhaseShortlistHistory(phaseCode));
+    }
 }

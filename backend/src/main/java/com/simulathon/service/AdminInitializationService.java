@@ -2,6 +2,7 @@ package com.simulathon.service;
 
 import com.simulathon.config.AdminInitializationProperties;
 import com.simulathon.entity.Admin;
+import com.simulathon.entity.AdminRole;
 import com.simulathon.repository.AdminRepository;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
@@ -88,10 +89,11 @@ public class AdminInitializationService {
         Admin admin = new Admin();
         admin.setUsername(normalizedUsername);
         admin.setPasswordHash(passwordEncoder.encode(rawPassword));
+        admin.setRole(AdminRole.SUPER_ADMIN);
         admin.setActive(true);
         adminRepository.saveAndFlush(admin);
 
-        log.info("First admin account initialized successfully");
+        log.info("First SUPER_ADMIN account initialized successfully");
         return InitializationStatus.CREATED;
     }
 

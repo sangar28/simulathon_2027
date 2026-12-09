@@ -1,5 +1,6 @@
 package com.simulathon.dto;
 
+import com.simulathon.entity.ExamViolationPolicy;
 import com.simulathon.entity.QuizAttemptStatus;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -21,6 +22,15 @@ public record ParticipantQuizAttemptViewDto(
     boolean autoSubmitted,
     int totalQuestions,
     int answeredCount,
-    List<ParticipantQuizQuestionDto> questions
+    List<ParticipantQuizQuestionDto> questions,
+    OffsetDateTime serverTime,
+    boolean fullscreenRequired,
+    boolean tabSwitchWarningsEnabled,
+    int maxPermittedViolations,
+    ExamViolationPolicy violationResponsePolicy,
+    int violationCount,
+    int tabSwitchCount,
+    int fullscreenExitCount,
+    boolean flaggedForReview
 ) {
 }

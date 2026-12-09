@@ -298,12 +298,27 @@ class AdminRound1MonitoringControllerIntegrationTest {
             .andExpect(jsonPath("$.members[0].individualScore").value(90.0))
             .andExpect(jsonPath("$.members[0].attempts", hasSize(2)))
             .andExpect(jsonPath("$.members[0].attempts[0].usedInTeamScore").value(false))
+            .andExpect(jsonPath("$.members[0].attempts[0].securityEvents", hasSize(0)))
             .andExpect(jsonPath("$.members[0].attempts[1].usedInTeamScore").value(true))
+            .andExpect(jsonPath("$.members[0].attempts[1].securityEvents", hasSize(0)))
+            .andExpect(jsonPath("$.totalSecurityEvents").value(0))
+            .andExpect(jsonPath("$.hasFlaggedAttempts").value(false))
             // 4th member has no attempts -> NOT_STARTED with 0.00
             .andExpect(jsonPath("$.members[3].attemptStatus").value("NOT_STARTED"))
             .andExpect(jsonPath("$.members[3].individualScore").value(0.0))
             .andExpect(jsonPath("$.members[3].attempts", hasSize(0)))
             .andReturn();
+
+        // Team with zero attempts also returns non-null members & empty attempts arrays
+        mockMvc.perform(
+                get("/api/v1/admin/quizzes/" + round1Quiz.getId() + "/teams/" + gammaNoAttemptTeam.getId() + "/attempts")
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+            )
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.members", hasSize(3)))
+            .andExpect(jsonPath("$.members[0].attemptStatus").value("NOT_STARTED"))
+            .andExpect(jsonPath("$.members[0].attempts", hasSize(0)))
+            .andExpect(jsonPath("$.totalSecurityEvents").value(0));
 
         String json = result.getResponse().getContentAsString().toLowerCase();
         assertThat(json)
@@ -524,6 +539,64 @@ class AdminRound1MonitoringControllerIntegrationTest {
                     .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
             )
             .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void supportsFilteredLeaderboardAndPhaseWideShortlistHistory() throws Exception {
+        // Mark beta shortlisted and alpha rejected so decision filters & global history have data
+        mockMvc.perform(
+                post("/api/v1/admin/phases/ROUND_1/teams/" + betaTeam.getId() + "/shortlist")
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(objectMapper.writeValueAsString(
+                        new AdminShortlistDecisionRequest(ShortlistDecisionType.SHORTLISTED, "Qualified", round1Quiz.getId())
+                    ))
+            )
+            .andExpect(status().isOk());
+
+        mockMvc.perform(
+                post("/api/v1/admin/phases/ROUND_1/teams/" + alphaTeam.getId() + "/shortlist")
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(objectMapper.writeValueAsString(
+                        new AdminShortlistDecisionRequest(ShortlistDecisionType.REJECTED, "Needs improvement", round1Quiz.getId())
+                    ))
+            )
+            .andExpect(status().isOk());
+
+        // Filter by shortlistDecision = SHORTLISTED
+        mockMvc.perform(
+                get("/api/v1/admin/quizzes/" + round1Quiz.getId() + "/leaderboard")
+                    .param("shortlistDecision", "SHORTLISTED")
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+            )
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.totalTeams").value(1))
+            .andExpect(jsonPath("$.entries[0].teamName").value("Beta Mechanics"))
+            .andExpect(jsonPath("$.qualifiedTeamsCount").value(1))
+            .andExpect(jsonPath("$.shortlistedTeamsCount").value(1))
+            .andExpect(jsonPath("$.rejectedTeamsCount").value(1))
+            .andExpect(jsonPath("$.pendingReviewTeamsCount").value(1));
+
+        // Filter by search + qualificationStatus
+        mockMvc.perform(
+                get("/api/v1/admin/quizzes/" + round1Quiz.getId() + "/leaderboard")
+                    .param("search", "Gamma")
+                    .param("qualificationStatus", "BELOW_QUALIFYING")
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+            )
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.totalTeams").value(1))
+            .andExpect(jsonPath("$.entries[0].teamRegistrationId").value("TH27-SIM-0003"));
+
+        // Global ROUND_1 shortlist history returns chronological reverse entries across all teams
+        mockMvc.perform(
+                get("/api/v1/admin/phases/ROUND_1/shortlist-history")
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+            )
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$", hasSize(2)))
+            .andExpect(jsonPath("$[0].decidedByAdminUsername").value("monitoring_admin"));
     }
 
     private CompetitionPhase createPhase(

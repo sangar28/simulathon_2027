@@ -21,8 +21,8 @@ export const ProtectedRoute: React.FC = () => {
         <AppCard variant="surface" accent="blue" padding="lg">
           <AppSectionHeader
             eyebrow="PARTICIPANT PORTAL"
-            title="Verifying session"
-            subtitle="Checking your active authentication token with the backend."
+            title="Loading your portal"
+            subtitle="Please wait a moment while we prepare your workspace."
             headingAs="h1"
             actions={
               <AppBadge tone="blue" dot>
@@ -43,7 +43,7 @@ export const ProtectedRoute: React.FC = () => {
             }}
           >
             <span className="ds-spinner" style={{ color: 'var(--brand-blue)' }} aria-hidden="true" />
-            <span>Validating participant credentials...</span>
+            <span>Signing you into your workspace...</span>
           </div>
         </AppCard>
       </AppPageLayout>

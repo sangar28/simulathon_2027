@@ -12,6 +12,7 @@ import static org.mockito.Mockito.when;
 import com.simulathon.config.AdminInitializationProperties;
 import com.simulathon.config.AdminInitializationRunner;
 import com.simulathon.entity.Admin;
+import com.simulathon.entity.AdminRole;
 import com.simulathon.repository.AdminRepository;
 import com.simulathon.service.AdminInitializationService.InitializationStatus;
 import org.junit.jupiter.api.Test;
@@ -54,6 +55,7 @@ class AdminInitializationServiceTest {
         verify(adminRepository).saveAndFlush(captor.capture());
         Admin saved = captor.getValue();
         assertThat(saved.getUsername()).isEqualTo("simulathon_admin");
+        assertThat(saved.getRole()).isEqualTo(AdminRole.SUPER_ADMIN);
         assertThat(saved.getPasswordHash()).startsWith("$2a$12$");
         assertThat(passwordEncoder.matches("StrongAdminPass#2027", saved.getPasswordHash())).isTrue();
     }

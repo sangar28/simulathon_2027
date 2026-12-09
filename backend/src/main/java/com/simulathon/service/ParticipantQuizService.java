@@ -1,13 +1,17 @@
 package com.simulathon.service;
 
+import com.simulathon.config.QuizProperties;
 import com.simulathon.dto.ParticipantAnswerSaveResponse;
 import com.simulathon.dto.ParticipantQuizAttemptViewDto;
 import com.simulathon.dto.ParticipantQuizQuestionDto;
 import com.simulathon.dto.ParticipantQuizResultDto;
 import com.simulathon.dto.ParticipantQuizSubmissionResponse;
 import com.simulathon.dto.ParticipantQuizSummaryDto;
+import com.simulathon.dto.ParticipantSecurityEventResponse;
+import com.simulathon.dto.RecordSecurityEventRequest;
 import com.simulathon.dto.SaveQuizAnswerRequest;
 import com.simulathon.entity.CompetitionPhase;
+import com.simulathon.entity.ExamViolationPolicy;
 import com.simulathon.entity.OptionLabel;
 import com.simulathon.entity.Participant;
 import com.simulathon.entity.PhaseStatus;
@@ -34,6 +38,7 @@ import com.simulathon.repository.QuizQuestionOptionRepository;
 import com.simulathon.repository.QuizQuestionRepository;
 import com.simulathon.repository.QuizRepository;
 import com.simulathon.security.AuthenticatedUser;
+import com.simulathon.security.ExamEventRateLimiter;
 import java.math.BigDecimal;
 import java.security.SecureRandom;
 import java.time.Clock;
@@ -80,6 +85,8 @@ public class ParticipantQuizService {
     private final QuizAttemptGradingService gradingService;
     private final QuizAttemptExpiryService expiryService;
     private final TeamScoringAndShortlistService teamScoringAndShortlistService;
+    private final ExamEventRateLimiter examEventRateLimiter;
+    private final QuizProperties quizProperties;
     private final Clock utcClock;
     private final TransactionTemplate transactionTemplate;
     private final TransactionTemplate readOnlyTransaction;
@@ -97,6 +104,8 @@ public class ParticipantQuizService {
         QuizAttemptGradingService gradingService,
         QuizAttemptExpiryService expiryService,
         TeamScoringAndShortlistService teamScoringAndShortlistService,
+        ExamEventRateLimiter examEventRateLimiter,
+        QuizProperties quizProperties,
         Clock utcClock,
         PlatformTransactionManager transactionManager
     ) {
@@ -112,6 +121,8 @@ public class ParticipantQuizService {
         this.gradingService = gradingService;
         this.expiryService = expiryService;
         this.teamScoringAndShortlistService = teamScoringAndShortlistService;
+        this.examEventRateLimiter = examEventRateLimiter;
+        this.quizProperties = quizProperties;
         this.utcClock = utcClock;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
         TransactionTemplate readTemplate = new TransactionTemplate(transactionManager);
@@ -170,7 +181,7 @@ public class ParticipantQuizService {
             Participant participant = participantRepository.findByIdForUpdate(verifiedParticipant.getId())
                 .orElseThrow(() -> new InvalidCredentialsException("Authenticated participant account not found"));
 
-            Quiz quiz = findVisibleQuizOrThrow(quizId);
+            Quiz quiz = findVisibleQuizForUpdateOrThrow(quizId);
             if (!teamScoringAndShortlistService.isParticipantEligibleForPhase(
                 participant.getId(),
                 quiz.getPhase().getPhaseCode()
@@ -407,6 +418,242 @@ public class ParticipantQuizService {
         });
     }
 
+    public ParticipantSecurityEventResponse recordSecurityEvent(
+        UUID quizId,
+        UUID attemptId,
+        RecordSecurityEventRequest request,
+        AuthenticatedUser user,
+        String clientIp,
+        String userAgent
+    ) {
+        Participant participant = resolveParticipant(user);
+        if (request == null || request.eventType() == null || !request.eventType().isClientSecurityReportable()) {
+            throw new QuizDomainException("Unsupported examination security event type");
+        }
+
+        verifyAttemptOwnershipReadOnly(quizId, attemptId, participant.getId());
+        expiryService.checkAndAutoSubmitIfExpired(attemptId);
+        examEventRateLimiter.checkAndRecordAllowed(attemptId);
+
+        SecurityEventOutcome outcome = transactionTemplate.execute(status ->
+            recordSecurityEventLocked(quizId, attemptId, request, participant.getId(), clientIp, userAgent)
+        );
+        if (outcome == null) {
+            throw new IllegalStateException("Unexpected empty transaction result");
+        }
+        if (outcome.expiredDuringRecord()) {
+            expiryService.checkAndAutoSubmitIfExpired(attemptId);
+            throw new QuizConflictException("Quiz attempt deadline has expired and was automatically submitted");
+        }
+        return outcome.response();
+    }
+
+    private SecurityEventOutcome recordSecurityEventLocked(
+        UUID quizId,
+        UUID attemptId,
+        RecordSecurityEventRequest request,
+        UUID participantId,
+        String clientIp,
+        String userAgent
+    ) {
+        QuizAttempt attempt = attemptRepository.findByIdForUpdate(attemptId)
+            .filter(a -> a.getQuiz().getId().equals(quizId))
+            .orElseThrow(() -> new ResourceNotFoundException("Quiz attempt not found"));
+
+        if (!attempt.getParticipant().getId().equals(participantId)) {
+            throw new QuizAccessDeniedException("You do not have access to modify this quiz attempt");
+        }
+
+        OffsetDateTime now = OffsetDateTime.now(utcClock);
+        if (attempt.getStatus() == QuizAttemptStatus.IN_PROGRESS
+            && scheduleDomainService.isAttemptExpired(attempt, now)) {
+            return new SecurityEventOutcome(true, null);
+        }
+        if (attempt.getStatus() == QuizAttemptStatus.AUTO_SUBMITTED
+            || attempt.getStatus() == QuizAttemptStatus.EXPIRED) {
+            throw new QuizConflictException("Quiz attempt deadline has expired and was automatically submitted");
+        }
+        if (attempt.getStatus() != QuizAttemptStatus.IN_PROGRESS) {
+            throw new QuizConflictException("Quiz attempt is already finalized and cannot accept security events");
+        }
+
+        Quiz quiz = attempt.getQuiz();
+        QuizAttemptEventType eventType = request.eventType();
+        int maxAllowed = quiz.getMaxPermittedViolations();
+        ExamViolationPolicy policy = quiz.getViolationResponsePolicy();
+
+        int dupWindowSeconds = quizProperties.getSecuritySettings().getDuplicateWindowSeconds();
+        if (dupWindowSeconds > 0
+            && eventType.isSuspiciousSignal()
+            && eventRepository.existsByAttemptIdAndEventTypeAndOccurredAtAfter(
+                attemptId,
+                eventType,
+                now.minusSeconds(dupWindowSeconds)
+            )) {
+            return new SecurityEventOutcome(false, new ParticipantSecurityEventResponse(
+                false,
+                eventType,
+                attempt.getSuspiciousEventCount() >= 2 ? QuizEventSeverity.ALERT : QuizEventSeverity.WARN,
+                attempt.getSuspiciousEventCount(),
+                attempt.getTabSwitchCount(),
+                attempt.getFullscreenExitCount(),
+                maxAllowed,
+                policy,
+                attempt.isFlaggedForReview(),
+                maxAllowed > 0 && attempt.getSuspiciousEventCount() >= maxAllowed,
+                attempt.getStatus(),
+                attempt.isAutoSubmitted(),
+                now,
+                null
+            ));
+        }
+
+        boolean countsAsViolation = countsAsPolicyViolation(quiz, eventType);
+        if (countsAsViolation) {
+            attempt.setSuspiciousEventCount(attempt.getSuspiciousEventCount() + 1);
+            if (eventType == QuizAttemptEventType.TAB_SWITCH || eventType == QuizAttemptEventType.TAB_HIDDEN) {
+                attempt.setTabSwitchCount(attempt.getTabSwitchCount() + 1);
+            } else if (eventType == QuizAttemptEventType.FULLSCREEN_EXIT) {
+                attempt.setFullscreenExitCount(attempt.getFullscreenExitCount() + 1);
+            }
+        }
+
+        int violationCount = attempt.getSuspiciousEventCount();
+        boolean thresholdReached = countsAsViolation && maxAllowed > 0 && violationCount >= maxAllowed;
+        QuizEventSeverity severity = resolveEventSeverity(countsAsViolation, violationCount, thresholdReached);
+
+        String safeIp = truncate(clientIp, 64);
+        String safeUa = truncate(userAgent, 512);
+        if (safeIp != null) {
+            attempt.setLastIp(safeIp);
+        }
+
+        QuizAttemptEvent event = new QuizAttemptEvent();
+        event.setAttempt(attempt);
+        event.setParticipant(attempt.getParticipant());
+        event.setEventType(eventType);
+        event.setSeverity(severity);
+        event.setEventDetails(truncate(request.details(), 500));
+        event.setIpAddress(safeIp);
+        event.setUserAgent(safeUa);
+        event.setClientTimestamp(request.clientTimestamp());
+        event.setOccurredAt(now);
+        eventRepository.save(event);
+
+        String warningMessage = buildWarningMessage(
+            countsAsViolation,
+            eventType,
+            violationCount,
+            maxAllowed,
+            thresholdReached,
+            policy
+        );
+
+        boolean autoSubmittedNow = false;
+        if (thresholdReached && policy != ExamViolationPolicy.WARN_ONLY) {
+            attempt.setFlaggedForReview(true);
+            attempt.setReviewFlagReason(
+                truncate(
+                    "Recorded " + violationCount + " examination security event(s) against threshold " + maxAllowed,
+                    255
+                )
+            );
+        }
+
+        if (thresholdReached && policy == ExamViolationPolicy.AUTO_SUBMIT) {
+            gradingService.gradeAndFinalizeAttempt(
+                attempt,
+                QuizAttemptStatus.AUTO_SUBMITTED,
+                true,
+                now,
+                QuizAttemptEventType.ATTEMPT_AUTO_SUBMITTED,
+                "Attempt finalized by policy (" + policy + ") at " + violationCount + " security events",
+                safeIp,
+                safeUa
+            );
+            autoSubmittedNow = true;
+        } else {
+            attemptRepository.saveAndFlush(attempt);
+        }
+
+        return new SecurityEventOutcome(false, new ParticipantSecurityEventResponse(
+            true,
+            eventType,
+            severity,
+            attempt.getSuspiciousEventCount(),
+            attempt.getTabSwitchCount(),
+            attempt.getFullscreenExitCount(),
+            maxAllowed,
+            policy,
+            attempt.isFlaggedForReview(),
+            thresholdReached,
+            attempt.getStatus(),
+            autoSubmittedNow || attempt.isAutoSubmitted(),
+            now,
+            warningMessage
+        ));
+    }
+
+    private boolean countsAsPolicyViolation(Quiz quiz, QuizAttemptEventType eventType) {
+        return switch (eventType) {
+            case TAB_SWITCH, TAB_HIDDEN, WINDOW_BLUR -> quiz.isTabSwitchWarningsEnabled();
+            case FULLSCREEN_EXIT -> quiz.isFullscreenRequired();
+            case COPY_ATTEMPT, PASTE_ATTEMPT, CONTEXT_MENU_ATTEMPT, SHORTCUT_ATTEMPT -> true;
+            default -> false;
+        };
+    }
+
+    private QuizEventSeverity resolveEventSeverity(
+        boolean countsAsViolation,
+        int violationCount,
+        boolean thresholdReached
+    ) {
+        if (!countsAsViolation) {
+            return QuizEventSeverity.INFO;
+        }
+        if (thresholdReached || violationCount >= 2) {
+            return QuizEventSeverity.ALERT;
+        }
+        return QuizEventSeverity.WARN;
+    }
+
+    private String buildWarningMessage(
+        boolean countsAsViolation,
+        QuizAttemptEventType eventType,
+        int violationCount,
+        int maxAllowed,
+        boolean thresholdReached,
+        ExamViolationPolicy policy
+    ) {
+        if (!countsAsViolation) {
+            return null;
+        }
+        String limitText = maxAllowed > 0 ? violationCount + " of " + maxAllowed : String.valueOf(violationCount);
+        if (thresholdReached) {
+            return switch (policy) {
+                case AUTO_SUBMIT ->
+                    "Security threshold reached (" + limitText + "). Your attempt has been automatically submitted with your saved answers.";
+                case PAUSE_ON_THRESHOLD ->
+                    "Security threshold reached (" + limitText + "). Examination interaction is paused; re-enter fullscreen and acknowledge to continue.";
+                case FLAG_FOR_REVIEW ->
+                    "Serious security alert (" + limitText + "): Maximum permitted notices reached. This attempt has been flagged for administrator review.";
+                case WARN_ONLY ->
+                    "Security notice (" + limitText + "): Multiple focus, clipboard, or fullscreen changes have been recorded.";
+            };
+        }
+        if (violationCount == 1) {
+            return switch (eventType) {
+                case FULLSCREEN_EXIT ->
+                    "Warning (1/" + (maxAllowed > 0 ? maxAllowed : "unlimited") + "): Fullscreen mode was exited. Re-enter fullscreen to continue your exam.";
+                case TAB_SWITCH, TAB_HIDDEN, WINDOW_BLUR ->
+                    "Warning (1/" + (maxAllowed > 0 ? maxAllowed : "unlimited") + "): Switching tabs or leaving the exam window has been recorded.";
+                default ->
+                    "Warning (1/" + (maxAllowed > 0 ? maxAllowed : "unlimited") + "): Restricted examination action detected and recorded.";
+            };
+        }
+        return "Serious Warning (" + limitText + "): Repeated examination rule notices are being logged for administrator review.";
+    }
+
     private AnswerSaveResult saveAnswerLocked(
         UUID quizId,
         UUID attemptId,
@@ -506,6 +753,12 @@ public class ParticipantQuizService {
             .orElseThrow(() -> new ResourceNotFoundException("Quiz not found"));
     }
 
+    private Quiz findVisibleQuizForUpdateOrThrow(UUID quizId) {
+        return quizRepository.findByIdForUpdate(quizId)
+            .filter(this::isQuizVisibleToParticipants)
+            .orElseThrow(() -> new ResourceNotFoundException("Quiz not found"));
+    }
+
     private boolean isQuizVisibleToParticipants(Quiz quiz) {
         CompetitionPhase phase = quiz.getPhase();
         return phase != null
@@ -591,7 +844,11 @@ public class ParticipantQuizService {
             attempts.size(),
             activeAttempt.map(QuizAttempt::getId).orElse(null),
             activeAttempt.map(QuizAttempt::getDeadlineAt).orElse(null),
-            serverNow
+            serverNow,
+            quiz.isFullscreenRequired(),
+            quiz.isTabSwitchWarningsEnabled(),
+            quiz.getMaxPermittedViolations(),
+            quiz.getViolationResponsePolicy()
         );
     }
 
@@ -624,7 +881,16 @@ public class ParticipantQuizService {
             attempt.isAutoSubmitted(),
             attempt.getTotalQuestions(),
             attempt.getAnsweredCount(),
-            questions
+            questions,
+            OffsetDateTime.now(utcClock),
+            attempt.getQuiz().isFullscreenRequired(),
+            attempt.getQuiz().isTabSwitchWarningsEnabled(),
+            attempt.getQuiz().getMaxPermittedViolations(),
+            attempt.getQuiz().getViolationResponsePolicy(),
+            attempt.getSuspiciousEventCount(),
+            attempt.getTabSwitchCount(),
+            attempt.getFullscreenExitCount(),
+            attempt.isFlaggedForReview()
         );
     }
 
@@ -670,6 +936,12 @@ public class ParticipantQuizService {
     private record AnswerSaveResult(
         boolean expiredDuringSave,
         ParticipantAnswerSaveResponse response
+    ) {
+    }
+
+    private record SecurityEventOutcome(
+        boolean expiredDuringRecord,
+        ParticipantSecurityEventResponse response
     ) {
     }
 }

@@ -65,6 +65,22 @@ class FlywayMigrationConfigTest {
     }
 
     @Test
+    void v5MigrationAddsAdminRoleColumnAndConstraint() throws Exception {
+        ClassPathResource migration =
+            new ClassPathResource("db/migration/V5__add_admin_role.sql");
+
+        assertThat(migration.exists()).isTrue();
+
+        String sql = new String(migration.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+
+        assertThat(sql)
+            .doesNotContain("IF NOT EXISTS")
+            .contains("ALTER TABLE admins")
+            .contains("ADD COLUMN role VARCHAR(32) NOT NULL DEFAULT 'ADMIN'")
+            .contains("chk_admins_role");
+    }
+
+    @Test
     void flywayConfigurationResolvesMigrationLocation() {
         ClassicConfiguration config = new ClassicConfiguration();
         config.setLocations(new Location("classpath:db/migration"));
@@ -109,7 +125,29 @@ class FlywayMigrationConfigTest {
     }
 
     @Test
-    void allMigrationScriptsResolveInStrictVersionOrderV1ThroughV4() throws Exception {
+    void v6MigrationAddsSecureExamModePolicyAndAuditColumns() throws Exception {
+        ClassPathResource migration =
+            new ClassPathResource("db/migration/V6__secure_exam_mode.sql");
+
+        assertThat(migration.exists()).isTrue();
+
+        String sql = new String(migration.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+
+        assertThat(sql)
+            .doesNotContain("IF NOT EXISTS")
+            .contains("ALTER TABLE quizzes")
+            .contains("ADD COLUMN fullscreen_required BOOLEAN NOT NULL DEFAULT TRUE")
+            .contains("ADD COLUMN violation_response_policy VARCHAR(32) NOT NULL DEFAULT 'FLAG_FOR_REVIEW'")
+            .contains("ALTER TABLE quiz_attempts")
+            .contains("ADD COLUMN flagged_for_review BOOLEAN NOT NULL DEFAULT FALSE")
+            .contains("chk_quiz_attempt_events_type")
+            .contains("TAB_SWITCH")
+            .contains("FULLSCREEN_REENTER")
+            .contains("CONTEXT_MENU_ATTEMPT");
+    }
+
+    @Test
+    void allMigrationScriptsResolveInStrictVersionOrderV1ThroughV6() throws Exception {
         PathMatchingResourcePatternResolver resolver = new PathMatchingResourcePatternResolver();
         Resource[] resources = resolver.getResources("classpath:db/migration/V*.sql");
 
@@ -122,7 +160,9 @@ class FlywayMigrationConfigTest {
             "V1__init_registration_auth.sql",
             "V2__add_team_name_unique_constraint.sql",
             "V3__add_admin_active_status.sql",
-            "V4__competition_phases_and_quiz_engine.sql"
+            "V4__competition_phases_and_quiz_engine.sql",
+            "V5__add_admin_role.sql",
+            "V6__secure_exam_mode.sql"
         );
     }
 }

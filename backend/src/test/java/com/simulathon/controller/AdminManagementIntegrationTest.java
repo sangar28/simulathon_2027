@@ -23,6 +23,7 @@ import com.simulathon.dto.ResetAdminPasswordRequest;
 import com.simulathon.dto.UpdateAdminRequest;
 import com.simulathon.dto.UpdateAdminStatusRequest;
 import com.simulathon.entity.Admin;
+import com.simulathon.entity.AdminRole;
 import com.simulathon.entity.Participant;
 import com.simulathon.entity.ParticipantRole;
 import com.simulathon.entity.Team;
@@ -102,6 +103,7 @@ class AdminManagementIntegrationTest {
         initialAdmin.setId(UUID.randomUUID());
         initialAdmin.setUsername("primary_admin");
         initialAdmin.setPasswordHash(passwordEncoder.encode("PrimaryPass#2027"));
+        initialAdmin.setRole(AdminRole.SUPER_ADMIN);
         initialAdmin.setActive(true);
         initialAdmin.setCreatedAt(OffsetDateTime.now(ZoneOffset.UTC));
         initialAdmin.setUpdatedAt(OffsetDateTime.now(ZoneOffset.UTC));
@@ -128,12 +130,12 @@ class AdminManagementIntegrationTest {
     }
 
     @Test
-    void fullAdminLifecycleMultipleAdminsEqualAccessPasswordResetStatusAndGuards() throws Exception {
-        String adminAToken = loginAdmin("primary_admin", "PrimaryPass#2027", "203.0.113.10");
+    void fullAdminLifecycleRoleHierarchyPasswordResetStatusAndGuards() throws Exception {
+        String superAdminToken = loginAdmin("primary_admin", "PrimaryPass#2027", "203.0.113.10", "SUPER_ADMIN");
 
-        // Create second admin (equal ADMIN role)
+        // SUPER_ADMIN creates regular ADMIN account
         MvcResult createResult = mockMvc.perform(post("/api/v1/admin/admins")
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminAToken)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + superAdminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(
                                 new CreateAdminRequest("  Second_Admin ", "SecondPass#2027")
@@ -150,43 +152,62 @@ class AdminManagementIntegrationTest {
                 objectMapper.readTree(createResult.getResponse().getContentAsString()).get("id").asText()
         );
 
-        // New admin logs in and receives equal ADMIN privileges
-        String adminBToken = loginAdmin("second_admin", "SecondPass#2027", "203.0.113.11");
+        // Regular ADMIN logs in with ADMIN role
+        String regularAdminToken = loginAdmin("second_admin", "SecondPass#2027", "203.0.113.11", "ADMIN");
 
-        // Second admin can list and view admins just like first admin
+        // Regular ADMIN retains access to standard /api/v1/admin/me but is forbidden on /api/v1/admin/admins/**
+        mockMvc.perform(get("/api/v1/admin/me")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + regularAdminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.role").value("ADMIN"));
+
         mockMvc.perform(get("/api/v1/admin/admins")
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminBToken))
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + regularAdminToken))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/v1/admin/admins")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + regularAdminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new CreateAdminRequest("rogue_admin", "RoguePass#2027"))))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(patch("/api/v1/admin/admins/" + initialAdmin.getId() + "/status")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + regularAdminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new UpdateAdminStatusRequest(false))))
+                .andExpect(status().isForbidden());
+
+        // SUPER_ADMIN lists and views admins
+        mockMvc.perform(get("/api/v1/admin/admins")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + superAdminToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$", hasSize(2)))
                 .andExpect(content().string(not(containsString("passwordHash"))));
 
         mockMvc.perform(get("/api/v1/admin/admins/" + initialAdmin.getId())
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminBToken))
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + superAdminToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.username").value("primary_admin"))
-                .andExpect(jsonPath("$.role").value("ADMIN"));
+                .andExpect(jsonPath("$.role").value("SUPER_ADMIN"));
 
-        // Second admin can update admin details
+        // SUPER_ADMIN updates regular admin details and resets password
         mockMvc.perform(put("/api/v1/admin/admins/" + secondAdminId)
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminBToken)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + superAdminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(new UpdateAdminRequest("second_admin_updated"))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.username").value("second_admin_updated"));
 
-        // Reset second admin password and confirm login works with new password
         mockMvc.perform(patch("/api/v1/admin/admins/" + secondAdminId + "/password")
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminAToken)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + superAdminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(new ResetAdminPasswordRequest("ResetSecret#2027"))))
                 .andExpect(status().isOk())
                 .andExpect(content().string(not(containsString("ResetSecret#2027"))));
 
-        loginAdmin("second_admin_updated", "ResetSecret#2027", "203.0.113.12");
+        loginAdmin("second_admin_updated", "ResetSecret#2027", "203.0.113.12", "ADMIN");
 
-        // Deactivate second admin -> login must be rejected with 401
+        // Deactivate regular admin -> login must be rejected with 401
         mockMvc.perform(patch("/api/v1/admin/admins/" + secondAdminId + "/status")
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminAToken)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + superAdminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(new UpdateAdminStatusRequest(false))))
                 .andExpect(status().isOk())
@@ -200,9 +221,9 @@ class AdminManagementIntegrationTest {
                         )))
                 .andExpect(status().isUnauthorized());
 
-        // Deactivating the final active admin must be prevented (409 Conflict)
+        // Self-deactivation / deactivating the final active SUPER_ADMIN must be prevented (409 Conflict)
         mockMvc.perform(patch("/api/v1/admin/admins/" + initialAdmin.getId() + "/status")
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminAToken)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + superAdminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(new UpdateAdminStatusRequest(false))))
                 .andExpect(status().isConflict())
@@ -210,13 +231,13 @@ class AdminManagementIntegrationTest {
 
         // Reactivate second admin -> login succeeds again
         mockMvc.perform(patch("/api/v1/admin/admins/" + secondAdminId + "/status")
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminAToken)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + superAdminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(new UpdateAdminStatusRequest(true))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.active").value(true));
 
-        String reactivatedToken = loginAdmin("second_admin_updated", "ResetSecret#2027", "203.0.113.14");
+        String reactivatedToken = loginAdmin("second_admin_updated", "ResetSecret#2027", "203.0.113.14", "ADMIN");
         assertThat(reactivatedToken).isNotBlank();
     }
 
@@ -271,13 +292,13 @@ class AdminManagementIntegrationTest {
                 .andExpect(status().isForbidden());
     }
 
-    private String loginAdmin(String username, String password, String ip) throws Exception {
+    private String loginAdmin(String username, String password, String ip, String expectedRole) throws Exception {
         MvcResult result = mockMvc.perform(post("/api/v1/public/auth/admin/login")
                         .with(remoteIp(ip))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(new AdminLoginRequest(username, password))))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.admin.role").value("ADMIN"))
+                .andExpect(jsonPath("$.admin.role").value(expectedRole))
                 .andReturn();
 
         return objectMapper.readTree(result.getResponse().getContentAsString()).get("accessToken").asText();
@@ -322,9 +343,21 @@ class AdminManagementIntegrationTest {
             AdminRepository repo = mock(AdminRepository.class);
             when(repo.count()).thenAnswer(inv -> (long) ADMIN_STORE.size());
             when(repo.countByActiveTrue()).thenAnswer(inv -> ADMIN_STORE.values().stream().filter(Admin::isActive).count());
+            when(repo.countByRoleAndActiveTrue(any(AdminRole.class))).thenAnswer(inv -> {
+                AdminRole role = inv.getArgument(0);
+                return ADMIN_STORE.values().stream()
+                    .filter(a -> a.isActive() && a.getRole() == role)
+                    .count();
+            });
             when(repo.findAllActiveForUpdate()).thenAnswer(inv -> ADMIN_STORE.values().stream()
                     .filter(Admin::isActive)
                     .toList());
+            when(repo.findAllActiveByRoleForUpdate(any(AdminRole.class))).thenAnswer(inv -> {
+                AdminRole role = inv.getArgument(0);
+                return ADMIN_STORE.values().stream()
+                    .filter(a -> a.isActive() && a.getRole() == role)
+                    .toList();
+            });
             when(repo.findById(any(UUID.class))).thenAnswer(inv -> Optional.ofNullable(ADMIN_STORE.get(inv.getArgument(0))));
             when(repo.findAllByOrderByCreatedAtAscUsernameAsc()).thenAnswer(inv -> ADMIN_STORE.values().stream()
                     .sorted(Comparator.comparing(Admin::getCreatedAt).thenComparing(Admin::getUsername))

@@ -90,6 +90,15 @@ public class AdminQuizController {
         return ResponseEntity.ok(quizManagementService.updateQuiz(quizId, request, adminUser));
     }
 
+    @DeleteMapping("/{quizId}")
+    public ResponseEntity<Void> deleteQuiz(
+        @PathVariable UUID quizId,
+        @AuthenticationPrincipal AuthenticatedUser adminUser
+    ) {
+        quizManagementService.deleteQuiz(quizId, adminUser);
+        return ResponseEntity.noContent().build();
+    }
+
     @GetMapping("/{quizId}/questions")
     public ResponseEntity<List<AdminQuizQuestionResponse>> listQuestions(@PathVariable UUID quizId) {
         return ResponseEntity.ok(quizManagementService.listQuestions(quizId));
@@ -143,10 +152,28 @@ public class AdminQuizController {
     @GetMapping("/{quizId}/leaderboard")
     public ResponseEntity<AdminQuizLeaderboardResponse> getLeaderboard(
         @PathVariable UUID quizId,
+        @RequestParam(required = false) String search,
+        @RequestParam(required = false) String college,
+        @RequestParam(required = false) String qualificationStatus,
+        @RequestParam(required = false) String shortlistDecision,
+        @RequestParam(required = false) String sortBy,
+        @RequestParam(required = false) String sortDir,
         @RequestParam(defaultValue = "0") int page,
         @RequestParam(defaultValue = "50") int size
     ) {
-        return ResponseEntity.ok(monitoringService.getLeaderboard(quizId, page, size));
+        return ResponseEntity.ok(
+            monitoringService.getLeaderboard(
+                quizId,
+                search,
+                college,
+                qualificationStatus,
+                shortlistDecision,
+                sortBy,
+                sortDir,
+                page,
+                size
+            )
+        );
     }
 
     @GetMapping("/{quizId}/teams/{teamId}/attempts")

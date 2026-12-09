@@ -3,12 +3,15 @@ package com.simulathon.entity;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
+import jakarta.validation.constraints.NotNull;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Objects;
@@ -32,6 +35,11 @@ public class Admin {
 
     @Column(name = "active", nullable = false)
     private boolean active = true;
+
+    @NotNull(message = "Admin role is required")
+    @Enumerated(EnumType.STRING)
+    @Column(name = "role", nullable = false, length = 32)
+    private AdminRole role = AdminRole.ADMIN;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;
@@ -88,6 +96,14 @@ public class Admin {
         this.active = active;
     }
 
+    public AdminRole getRole() {
+        return role;
+    }
+
+    public void setRole(AdminRole role) {
+        this.role = role != null ? role : AdminRole.ADMIN;
+    }
+
     public OffsetDateTime getCreatedAt() {
         return createdAt;
     }
@@ -125,6 +141,7 @@ public class Admin {
         return "Admin{"
             + "id=" + id
             + ", username='" + username + '\''
+            + ", role=" + role
             + ", active=" + active
             + ", createdAt=" + createdAt
             + ", updatedAt=" + updatedAt

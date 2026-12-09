@@ -8,6 +8,7 @@ import com.simulathon.entity.PhaseCode;
 import com.simulathon.entity.PhaseShortlistDecision;
 import com.simulathon.entity.Quiz;
 import com.simulathon.entity.QuizAttempt;
+import com.simulathon.entity.QuizAttemptStatus;
 import com.simulathon.entity.ShortlistDecisionType;
 import com.simulathon.entity.Team;
 import com.simulathon.entity.TeamPhaseEligibilityStatus;
@@ -268,6 +269,21 @@ public class TeamScoringAndShortlistService {
             .orElseThrow(() -> new ResourceNotFoundException("Participant not found"));
         UUID teamId = participant.getTeam().getId();
 
+        List<QuizAttempt> attempts = quizAttemptRepository
+            .findByQuizIdAndParticipantIdOrderByAttemptNumberAsc(quiz.getId(), participantId);
+
+        Optional<QuizAttempt> bestCompletedAttempt = attempts.stream()
+            .filter(attempt -> attempt.getStatus().isCompleted())
+            .max(java.util.Comparator
+                .comparing(QuizAttempt::getScore, java.util.Comparator.nullsFirst(java.util.Comparator.naturalOrder()))
+                .thenComparingInt(QuizAttempt::getAttemptNumber));
+
+        boolean hasCompletedAttempt = bestCompletedAttempt.isPresent();
+        QuizAttemptStatus latestAttemptStatus = bestCompletedAttempt
+            .map(QuizAttempt::getStatus)
+            .orElse(attempts.isEmpty() ? null : attempts.getLast().getStatus());
+        int attemptsUsed = attempts.size();
+
         boolean resultsAvailable = quiz.isResultsVisibleImmediately() || quiz.isResultsPublished();
         if (!resultsAvailable) {
             return new ParticipantQuizResultDto(
@@ -280,17 +296,22 @@ public class TeamScoringAndShortlistService {
                 null,
                 null,
                 null,
-                false
+                false,
+                hasCompletedAttempt,
+                latestAttemptStatus,
+                attemptsUsed,
+                quiz.getMaxAttempts(),
+                null,
+                null,
+                null,
+                null,
+                null
             );
         }
 
-        BigDecimal individualScore = quizAttemptRepository
-            .findByQuizIdAndParticipantIdOrderByAttemptNumberAsc(quiz.getId(), participantId)
-            .stream()
-            .filter(attempt -> attempt.getStatus().isCompleted())
+        BigDecimal individualScore = bestCompletedAttempt
             .map(QuizAttempt::getScore)
-            .max(BigDecimal::compareTo)
-            .orElse(BigDecimal.ZERO);
+            .orElse(null);
 
         Optional<TeamQuizResult> teamResult = teamQuizResultRepository.findByQuizIdAndTeamId(quiz.getId(), teamId);
         Optional<TeamPhaseStatus> round1Status = teamPhaseStatusRepository.findByTeamIdAndPhaseId(
@@ -308,7 +329,16 @@ public class TeamScoringAndShortlistService {
             quiz.getQualifyingMark(),
             teamResult.map(TeamQuizResult::isMeetsQualifyingMark).orElse(null),
             round1Status.map(TeamPhaseStatus::getEligibilityStatus).orElse(TeamPhaseEligibilityStatus.ELIGIBLE),
-            round1Status.map(TeamPhaseStatus::isShortlistedForNextRound).orElse(false)
+            round1Status.map(TeamPhaseStatus::isShortlistedForNextRound).orElse(false),
+            hasCompletedAttempt,
+            latestAttemptStatus,
+            attemptsUsed,
+            quiz.getMaxAttempts(),
+            teamResult.map(TeamQuizResult::getTotalRegisteredMembers).orElse(null),
+            teamResult.map(TeamQuizResult::getAttemptedMembersCount).orElse(null),
+            teamResult.map(TeamQuizResult::getCompletedAttemptsCount).orElse(null),
+            teamResult.map(TeamQuizResult::getAbsentMembersCount).orElse(null),
+            teamResult.map(TeamQuizResult::getTotalScoreSum).orElse(null)
         );
     }
 }

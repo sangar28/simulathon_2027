@@ -7,6 +7,7 @@ import com.simulathon.dto.ParticipantLoginRequest;
 import com.simulathon.dto.ParticipantLoginResponse;
 import com.simulathon.dto.ParticipantSummaryDto;
 import com.simulathon.entity.Admin;
+import com.simulathon.entity.AdminRole;
 import com.simulathon.entity.Participant;
 import com.simulathon.entity.Team;
 import com.simulathon.exception.InvalidCredentialsException;
@@ -123,10 +124,11 @@ public class AuthService {
         }
 
         String token = jwtService.generateAdminToken(admin);
+        AdminRole role = admin.getRole() != null ? admin.getRole() : AdminRole.ADMIN;
         AdminSummaryDto summary = new AdminSummaryDto(
                 admin.getId(),
                 admin.getUsername(),
-                "ADMIN"
+                role.name()
         );
 
         return new AdminLoginResponse(

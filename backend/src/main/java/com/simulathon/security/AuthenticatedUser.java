@@ -19,6 +19,12 @@ public record AuthenticatedUser(
 ) {
     public Collection<GrantedAuthority> toAuthorities() {
         if ("ADMIN".equals(accountType)) {
+            if ("SUPER_ADMIN".equals(role)) {
+                return List.of(
+                    new SimpleGrantedAuthority("ROLE_SUPER_ADMIN"),
+                    new SimpleGrantedAuthority("ROLE_ADMIN")
+                );
+            }
             return List.of(new SimpleGrantedAuthority("ROLE_ADMIN"));
         }
         return List.of(

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, Location, useLocation, useNavigate } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, KeyRound, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, ArrowRight, KeyRound } from 'lucide-react';
 import { AppPageLayout } from '../../components/layout';
 import {
   AppAlert,
@@ -13,7 +13,6 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { ApiClientError } from '../../services/apiClient';
 import {
-  getPasswordUtf8ByteLength,
   ParticipantLoginFieldErrors,
   ParticipantLoginFormState,
   toParticipantLoginRequest,
@@ -61,11 +60,6 @@ export const ParticipantLoginPage: React.FC = () => {
     }
   }, [isSessionLoading, isAuthenticated, destination, navigate]);
 
-  const passwordByteCount = useMemo(
-    () => getPasswordUtf8ByteLength(form.password),
-    [form.password]
-  );
-
   const updateField = (field: keyof ParticipantLoginFormState, value: string) => {
     setForm((prev) => ({ ...prev, [field]: value }));
     setFieldErrors((prev) => {
@@ -99,17 +93,22 @@ export const ParticipantLoginPage: React.FC = () => {
       await login(payload);
       navigate(destination, { replace: true });
     } catch (err) {
+      if (import.meta.env.DEV) {
+        console.error('Participant login failed', err instanceof ApiClientError ? { status: err.status } : err);
+      }
       if (err instanceof ApiClientError) {
         if (err.validationErrors) {
           setFieldErrors(err.validationErrors as ParticipantLoginFieldErrors);
         }
         if (err.status === 429 && err.retryAfterSeconds) {
-          setSubmitError(`${err.message} Please retry after ${err.retryAfterSeconds}s.`);
+          setSubmitError(`Too many sign-in attempts. Please retry after ${err.retryAfterSeconds}s.`);
+        } else if (err.status >= 500 || err.isNetworkError) {
+          setSubmitError('Unable to sign in right now. Please check your connection and try again.');
         } else {
           setSubmitError(err.message);
         }
       } else {
-        setSubmitError('An unexpected error occurred during sign in. Please try again.');
+        setSubmitError('Something went wrong. Please try again later.');
       }
     } finally {
       setIsSubmitting(false);
@@ -185,7 +184,6 @@ export const ParticipantLoginPage: React.FC = () => {
               name="teamRegistrationId"
               label="Team Registration ID"
               placeholder="TH27-SIM-0001"
-              hint="TRIMMED & UPPERCASED"
               autoComplete="organization"
               value={form.teamRegistrationId}
               onChange={(e) => updateField('teamRegistrationId', e.target.value)}
@@ -199,7 +197,6 @@ export const ParticipantLoginPage: React.FC = () => {
               type="email"
               label="Participant Email"
               placeholder="aarav@psgtech.ac.in"
-              hint="LOWERCASED ON SUBMIT"
               autoComplete="email"
               value={form.email}
               onChange={(e) => updateField('email', e.target.value)}
@@ -213,7 +210,6 @@ export const ParticipantLoginPage: React.FC = () => {
               type="password"
               label="Password"
               placeholder="Enter your participant password"
-              hint={`${passwordByteCount} / 72 UTF-8 BYTES`}
               autoComplete="current-password"
               allowPasswordToggle
               value={form.password}
@@ -233,10 +229,6 @@ export const ParticipantLoginPage: React.FC = () => {
                 paddingTop: '4px',
               }}
             >
-              <AppBadge tone="neutral">
-                <ShieldCheck size={13} />
-                <span>STATELESS JWT SESSION</span>
-              </AppBadge>
 
               <AppButton
                 type="submit"

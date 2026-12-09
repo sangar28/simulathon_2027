@@ -5,6 +5,8 @@ import com.simulathon.dto.ParticipantQuizAttemptViewDto;
 import com.simulathon.dto.ParticipantQuizResultDto;
 import com.simulathon.dto.ParticipantQuizSubmissionResponse;
 import com.simulathon.dto.ParticipantQuizSummaryDto;
+import com.simulathon.dto.ParticipantSecurityEventResponse;
+import com.simulathon.dto.RecordSecurityEventRequest;
 import com.simulathon.dto.SaveQuizAnswerRequest;
 import com.simulathon.security.AuthenticatedUser;
 import com.simulathon.security.LoginRateLimiter;
@@ -133,5 +135,24 @@ public class ParticipantQuizController {
         @AuthenticationPrincipal AuthenticatedUser participantUser
     ) {
         return ResponseEntity.ok(participantQuizService.getParticipantResult(quizId, participantUser));
+    }
+
+    @PostMapping("/{quizId}/attempts/{attemptId}/security-events")
+    public ResponseEntity<ParticipantSecurityEventResponse> recordSecurityEvent(
+        @PathVariable UUID quizId,
+        @PathVariable UUID attemptId,
+        @Valid @RequestBody RecordSecurityEventRequest requestBody,
+        @AuthenticationPrincipal AuthenticatedUser participantUser,
+        HttpServletRequest request
+    ) {
+        ParticipantSecurityEventResponse response = participantQuizService.recordSecurityEvent(
+            quizId,
+            attemptId,
+            requestBody,
+            participantUser,
+            loginRateLimiter.resolveClientIp(request),
+            request.getHeader(HttpHeaders.USER_AGENT)
+        );
+        return ResponseEntity.ok(response);
     }
 }

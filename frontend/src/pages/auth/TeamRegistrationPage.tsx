@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -25,7 +25,6 @@ import { ApiClientError } from '../../services/apiClient';
 import { registerTeam, TeamRegistrationResponse } from '../../services/registrationService';
 import {
   createEmptyParticipant,
-  getUtf8ByteLength,
   ParticipantFormState,
   RegistrationFieldErrors,
   TeamRegistrationFormState,
@@ -58,10 +57,6 @@ export const TeamRegistrationPage: React.FC = () => {
   const errorBannerRef = useRef<HTMLDivElement | null>(null);
 
   const totalParticipants = 1 + form.members.length;
-  const leaderPasswordBytes = useMemo(
-    () => getUtf8ByteLength(form.leader.password),
-    [form.leader.password]
-  );
 
   const clearError = (key: string) => {
     setFieldErrors((prev) => {
@@ -170,13 +165,23 @@ export const TeamRegistrationPage: React.FC = () => {
       setResult(response);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
+      if (import.meta.env.DEV) {
+        console.error(
+          'Team registration failed',
+          err instanceof ApiClientError ? { status: err.status } : err
+        );
+      }
       if (err instanceof ApiClientError) {
         if (err.validationErrors && Object.keys(err.validationErrors).length > 0) {
           setFieldErrors(err.validationErrors);
         }
-        setSubmitError(err.message);
+        if (err.status >= 500 || err.isNetworkError) {
+          setSubmitError('Unable to complete registration right now. Please try again later.');
+        } else {
+          setSubmitError(err.message);
+        }
       } else {
-        setSubmitError('An unexpected error occurred while submitting team registration.');
+        setSubmitError('Something went wrong. Please try again later.');
       }
       errorBannerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     } finally {
@@ -320,13 +325,7 @@ export const TeamRegistrationPage: React.FC = () => {
                 }
               />
 
-              <div style={{ marginTop: '20px' }}>
-                <AppAlert tone="info" title="Intercollege Eligibility Notice">
-                  Students from Sri Eshwar College of Engineering (SECE) and `@sece.ac.in` email
-                  domains are not eligible for this registration portal. Team names and all
-                  participant emails must be unique.
-                </AppAlert>
-              </div>
+             
             </AppCard>
 
             <div ref={errorBannerRef}>
@@ -429,7 +428,6 @@ export const TeamRegistrationPage: React.FC = () => {
                     type="tel"
                     label="Leader Mobile Number"
                     placeholder="9876543210"
-                    hint="10–15 DIGITS"
                     value={form.leader.phone}
                     onChange={(e) => updateLeaderField('phone', e.target.value)}
                     error={fieldErrors['leader.phone']}
@@ -489,7 +487,6 @@ export const TeamRegistrationPage: React.FC = () => {
                 <div className="portal-stack" style={{ gap: '18px' }}>
                   {form.members.map((member, index) => {
                     const participantNumber = index + 2;
-                    const memberBytes = getUtf8ByteLength(member.password);
 
                     return (
                       <AppCard
@@ -562,7 +559,6 @@ export const TeamRegistrationPage: React.FC = () => {
                             type="tel"
                             label={`Member ${participantNumber} Mobile Number`}
                             placeholder="9876543211"
-                            hint="10–15 DIGITS"
                             value={member.phone}
                             onChange={(e) => updateMemberField(index, 'phone', e.target.value)}
                             error={fieldErrors[`members[${index}].phone`]}
@@ -584,7 +580,7 @@ export const TeamRegistrationPage: React.FC = () => {
                             type="password"
                             label={`Member ${participantNumber} Password`}
                             placeholder="Minimum 8 characters"
-                            hint={`${memberBytes} / 72 BYTES`}
+                            hint="MIN 8 CHARACTERS"
                             allowPasswordToggle
                             value={member.password}
                             onChange={(e) => updateMemberField(index, 'password', e.target.value)}
@@ -622,12 +618,12 @@ export const TeamRegistrationPage: React.FC = () => {
                   <AppSectionHeader
                     eyebrow="SECTION D · ACCOUNT SECURITY"
                     title="Team Leader Account Password"
-                    subtitle="Choose a strong password for the Team Leader account (8 to 72 characters, maximum 72 UTF-8 bytes)."
+                    subtitle="Choose a strong password for the Team Leader account (at least 8 characters)."
                     headingAs="h2"
                     actions={
                       <AppBadge tone="neutral">
                         <ShieldCheck size={13} />
-                        <span>BCRYPT PROTECTED</span>
+                        <span>SECURE PASSWORD</span>
                       </AppBadge>
                     }
                   />
@@ -639,7 +635,7 @@ export const TeamRegistrationPage: React.FC = () => {
                     type="password"
                     label="Team Leader Password"
                     placeholder="Minimum 8 characters"
-                    hint={`${leaderPasswordBytes} / 72 UTF-8 BYTES`}
+                    hint="MIN 8 CHARACTERS"
                     allowPasswordToggle
                     value={form.leader.password}
                     onChange={(e) => updateLeaderField('password', e.target.value)}

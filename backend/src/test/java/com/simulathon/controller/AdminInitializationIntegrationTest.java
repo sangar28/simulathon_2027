@@ -13,6 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.simulathon.dto.AdminLoginRequest;
 import com.simulathon.entity.Admin;
+import com.simulathon.entity.AdminRole;
 import com.simulathon.repository.AdminRepository;
 import com.simulathon.repository.ParticipantRepository;
 import com.simulathon.repository.TeamRepository;
@@ -126,6 +127,7 @@ class AdminInitializationIntegrationTest {
         Admin created = SAVED_ADMIN.get();
         assertThat(created).isNotNull();
         assertThat(created.getUsername()).isEqualTo("bootstrap_admin");
+        assertThat(created.getRole()).isEqualTo(AdminRole.SUPER_ADMIN);
         assertThat(created.getPasswordHash()).startsWith("$2a$12$");
         verify(adminRepository, times(1)).saveAndFlush(any(Admin.class));
 
@@ -144,7 +146,7 @@ class AdminInitializationIntegrationTest {
                 .andExpect(jsonPath("$.tokenType").value("Bearer"))
                 .andExpect(jsonPath("$.accessToken").isNotEmpty())
                 .andExpect(jsonPath("$.admin.username").value("bootstrap_admin"))
-                .andExpect(jsonPath("$.admin.role").value("ADMIN"));
+                .andExpect(jsonPath("$.admin.role").value("SUPER_ADMIN"));
 
         // Ensure no public admin registration endpoint is exposed
         mockMvc.perform(post("/api/v1/public/auth/admin/register")

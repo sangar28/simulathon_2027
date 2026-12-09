@@ -7,8 +7,10 @@ import com.simulathon.dto.AdminQuizResponse;
 import com.simulathon.dto.AdminQuizUpdateRequest;
 import com.simulathon.entity.Admin;
 import com.simulathon.entity.CompetitionPhase;
+import com.simulathon.entity.ExamViolationPolicy;
 import com.simulathon.entity.PhaseCode;
 import com.simulathon.entity.Quiz;
+import com.simulathon.entity.QuizImport;
 import com.simulathon.entity.QuizQuestion;
 import com.simulathon.entity.QuizQuestionOption;
 import com.simulathon.entity.QuizStatus;
@@ -19,8 +21,10 @@ import com.simulathon.exception.ResourceNotFoundException;
 import com.simulathon.repository.AdminRepository;
 import com.simulathon.repository.CompetitionPhaseRepository;
 import com.simulathon.repository.QuizAttemptRepository;
+import com.simulathon.repository.QuizImportRepository;
 import com.simulathon.repository.QuizQuestionRepository;
 import com.simulathon.repository.QuizRepository;
+import com.simulathon.repository.TeamQuizResultRepository;
 import com.simulathon.security.AuthenticatedUser;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -45,7 +49,9 @@ public class AdminQuizManagementService {
     private final CompetitionPhaseRepository phaseRepository;
     private final QuizRepository quizRepository;
     private final QuizQuestionRepository questionRepository;
+    private final QuizImportRepository quizImportRepository;
     private final QuizAttemptRepository attemptRepository;
+    private final TeamQuizResultRepository teamQuizResultRepository;
     private final AdminRepository adminRepository;
     private final CompetitionScheduleDomainService scheduleDomainService;
     private final TeamScoringAndShortlistService teamScoringAndShortlistService;
@@ -55,7 +61,9 @@ public class AdminQuizManagementService {
         CompetitionPhaseRepository phaseRepository,
         QuizRepository quizRepository,
         QuizQuestionRepository questionRepository,
+        QuizImportRepository quizImportRepository,
         QuizAttemptRepository attemptRepository,
+        TeamQuizResultRepository teamQuizResultRepository,
         AdminRepository adminRepository,
         CompetitionScheduleDomainService scheduleDomainService,
         TeamScoringAndShortlistService teamScoringAndShortlistService,
@@ -64,7 +72,9 @@ public class AdminQuizManagementService {
         this.phaseRepository = phaseRepository;
         this.quizRepository = quizRepository;
         this.questionRepository = questionRepository;
+        this.quizImportRepository = quizImportRepository;
         this.attemptRepository = attemptRepository;
+        this.teamQuizResultRepository = teamQuizResultRepository;
         this.adminRepository = adminRepository;
         this.scheduleDomainService = scheduleDomainService;
         this.teamScoringAndShortlistService = teamScoringAndShortlistService;
@@ -153,6 +163,18 @@ public class AdminQuizManagementService {
         quiz.setZeroForUnanswered(request.zeroForUnanswered() == null || request.zeroForUnanswered());
         quiz.setResultsVisibleImmediately(Boolean.TRUE.equals(request.resultsVisibleImmediately()));
         quiz.setResultsPublished(false);
+        quiz.setFullscreenRequired(request.fullscreenRequired() == null || request.fullscreenRequired());
+        quiz.setTabSwitchWarningsEnabled(
+            request.tabSwitchWarningsEnabled() == null || request.tabSwitchWarningsEnabled()
+        );
+        quiz.setMaxPermittedViolations(
+            request.maxPermittedViolations() != null ? request.maxPermittedViolations() : 5
+        );
+        quiz.setViolationResponsePolicy(
+            request.violationResponsePolicy() != null
+                ? request.violationResponsePolicy()
+                : ExamViolationPolicy.FLAG_FOR_REVIEW
+        );
         quiz.setCreatedByAdmin(admin);
         quiz.setUpdatedByAdmin(admin);
 
@@ -220,6 +242,18 @@ public class AdminQuizManagementService {
             }
             quiz.setResultsPublished(publish);
         }
+        if (request.fullscreenRequired() != null) {
+            quiz.setFullscreenRequired(request.fullscreenRequired());
+        }
+        if (request.tabSwitchWarningsEnabled() != null) {
+            quiz.setTabSwitchWarningsEnabled(request.tabSwitchWarningsEnabled());
+        }
+        if (request.maxPermittedViolations() != null) {
+            quiz.setMaxPermittedViolations(request.maxPermittedViolations());
+        }
+        if (request.violationResponsePolicy() != null) {
+            quiz.setViolationResponsePolicy(request.violationResponsePolicy());
+        }
         quiz.setUpdatedByAdmin(admin);
 
         scheduleDomainService.validateQuizConfiguration(quiz);
@@ -262,6 +296,46 @@ public class AdminQuizManagementService {
         questionRepository.delete(question);
         questionRepository.flush();
         log.info("Admin {} deleted question {} from quiz {}", admin.getId(), questionId, quizId);
+    }
+
+    @Transactional
+    public void deleteQuiz(UUID quizId, AuthenticatedUser adminUser) {
+        Admin admin = resolveAdmin(adminUser);
+        Quiz quiz = quizRepository.findByIdForUpdate(quizId)
+            .orElseThrow(() -> new ResourceNotFoundException("Quiz not found"));
+
+        long attemptCount = attemptRepository.countByQuizId(quizId);
+        long resultCount = teamQuizResultRepository.countByQuizId(quizId);
+        if (attemptCount > 0 || resultCount > 0) {
+            throw new QuizConflictException(
+                "Cannot delete quiz because participant attempts or evaluation results already exist. Set quiz status to ARCHIVED instead."
+            );
+        }
+
+        List<QuizQuestion> questions = questionRepository.findByQuizIdOrderByQuestionOrderAsc(quizId);
+        if (!questions.isEmpty()) {
+            questionRepository.deleteAll(questions);
+            questionRepository.flush();
+        }
+
+        List<QuizImport> imports = quizImportRepository.findByQuizIdOrderByCreatedAtDesc(quizId);
+        if (!imports.isEmpty()) {
+            quizImportRepository.deleteAll(imports);
+            quizImportRepository.flush();
+        }
+
+        PhaseCode phaseCode = quiz.getPhase() != null ? quiz.getPhase().getPhaseCode() : null;
+        quizRepository.delete(quiz);
+        quizRepository.flush();
+
+        log.info(
+            "AUDIT quiz_deleted quizId={} phaseCode={} deletedByAdminId={} deletedQuestions={} deletedImports={}",
+            quizId,
+            phaseCode,
+            admin.getId(),
+            questions.size(),
+            imports.size()
+        );
     }
 
     private void validateSafeUpdateWithExistingAttempts(Quiz existing, AdminQuizUpdateRequest request) {
@@ -390,7 +464,11 @@ public class AdminQuizManagementService {
             activeQuestions,
             attemptCount,
             quiz.getCreatedAt(),
-            quiz.getUpdatedAt()
+            quiz.getUpdatedAt(),
+            quiz.isFullscreenRequired(),
+            quiz.isTabSwitchWarningsEnabled(),
+            quiz.getMaxPermittedViolations(),
+            quiz.getViolationResponsePolicy()
         );
     }
 

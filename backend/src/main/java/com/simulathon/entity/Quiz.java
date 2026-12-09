@@ -114,6 +114,22 @@ public class Quiz {
     @Column(name = "results_published_at")
     private OffsetDateTime resultsPublishedAt;
 
+    @Column(name = "fullscreen_required", nullable = false)
+    private boolean fullscreenRequired = true;
+
+    @Column(name = "tab_switch_warnings_enabled", nullable = false)
+    private boolean tabSwitchWarningsEnabled = true;
+
+    @Min(value = 0, message = "Maximum permitted violations cannot be negative")
+    @Max(value = 100, message = "Maximum permitted violations must not exceed 100")
+    @Column(name = "max_permitted_violations", nullable = false)
+    private int maxPermittedViolations = 5;
+
+    @NotNull(message = "Violation response policy is required")
+    @Enumerated(EnumType.STRING)
+    @Column(name = "violation_response_policy", nullable = false, length = 32)
+    private ExamViolationPolicy violationResponsePolicy = ExamViolationPolicy.FLAG_FOR_REVIEW;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "created_by_admin_id")
     private Admin createdByAdmin;
@@ -329,6 +345,38 @@ public class Quiz {
 
     public void setResultsPublishedAt(OffsetDateTime resultsPublishedAt) {
         this.resultsPublishedAt = resultsPublishedAt;
+    }
+
+    public boolean isFullscreenRequired() {
+        return fullscreenRequired;
+    }
+
+    public void setFullscreenRequired(boolean fullscreenRequired) {
+        this.fullscreenRequired = fullscreenRequired;
+    }
+
+    public boolean isTabSwitchWarningsEnabled() {
+        return tabSwitchWarningsEnabled;
+    }
+
+    public void setTabSwitchWarningsEnabled(boolean tabSwitchWarningsEnabled) {
+        this.tabSwitchWarningsEnabled = tabSwitchWarningsEnabled;
+    }
+
+    public int getMaxPermittedViolations() {
+        return maxPermittedViolations;
+    }
+
+    public void setMaxPermittedViolations(int maxPermittedViolations) {
+        this.maxPermittedViolations = maxPermittedViolations;
+    }
+
+    public ExamViolationPolicy getViolationResponsePolicy() {
+        return violationResponsePolicy;
+    }
+
+    public void setViolationResponsePolicy(ExamViolationPolicy violationResponsePolicy) {
+        this.violationResponsePolicy = violationResponsePolicy;
     }
 
     public Admin getCreatedByAdmin() {

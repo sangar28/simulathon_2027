@@ -97,6 +97,12 @@ public class CompetitionScheduleDomainService {
         if (quiz.getMaxAttempts() < 1) {
             throw new QuizDomainException("Maximum attempts must be at least 1");
         }
+        if (quiz.getMaxPermittedViolations() < 0 || quiz.getMaxPermittedViolations() > 100) {
+            throw new QuizDomainException("Maximum permitted security violations must be between 0 and 100");
+        }
+        if (quiz.getViolationResponsePolicy() == null) {
+            throw new QuizDomainException("Violation response policy is required");
+        }
     }
 
     public void assertQuizCanStartAt(Quiz quiz, OffsetDateTime serverNow) {

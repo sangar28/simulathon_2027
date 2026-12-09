@@ -2,7 +2,9 @@ package com.simulathon.dto;
 
 import com.simulathon.entity.ParticipantRole;
 import com.simulathon.entity.PhaseCode;
+import com.simulathon.entity.QuizAttemptEventType;
 import com.simulathon.entity.QuizAttemptStatus;
+import com.simulathon.entity.QuizEventSeverity;
 import com.simulathon.entity.TeamPhaseEligibilityStatus;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
@@ -27,8 +29,18 @@ public record AdminTeamAttemptReviewResponse(
     boolean meetsQualifyingMark,
     TeamPhaseEligibilityStatus round1Status,
     boolean shortlistedForRound2,
-    List<MemberAttemptDto> members
+    List<MemberAttemptDto> members,
+    int totalSecurityEvents,
+    int flaggedAttemptsCount,
+    boolean hasFlaggedAttempts
 ) {
+    public AdminTeamAttemptReviewResponse {
+        totalScoreSum = totalScoreSum != null ? totalScoreSum : BigDecimal.ZERO;
+        teamAverageScore = teamAverageScore != null ? teamAverageScore : BigDecimal.ZERO;
+        qualifyingMark = qualifyingMark != null ? qualifyingMark : BigDecimal.ZERO;
+        members = members != null ? List.copyOf(members) : List.of();
+    }
+
     public record MemberAttemptDto(
         UUID participantId,
         String fullName,
@@ -39,8 +51,16 @@ public record AdminTeamAttemptReviewResponse(
         UUID countedAttemptId,
         Integer countedAttemptNumber,
         BigDecimal individualScore,
-        List<AttemptDetailDto> attempts
+        List<AttemptDetailDto> attempts,
+        int totalSecurityEvents,
+        int tabSwitchCount,
+        int fullscreenExitCount,
+        boolean flaggedForReview
     ) {
+        public MemberAttemptDto {
+            individualScore = individualScore != null ? individualScore : BigDecimal.ZERO;
+            attempts = attempts != null ? List.copyOf(attempts) : List.of();
+        }
     }
 
     public record AttemptDetailDto(
@@ -55,7 +75,25 @@ public record AdminTeamAttemptReviewResponse(
         int totalQuestions,
         BigDecimal score,
         BigDecimal maxPossibleScore,
-        boolean usedInTeamScore
+        boolean usedInTeamScore,
+        int suspiciousEventCount,
+        int tabSwitchCount,
+        int fullscreenExitCount,
+        boolean flaggedForReview,
+        String reviewFlagReason,
+        List<SecurityEventDto> securityEvents
+    ) {
+        public AttemptDetailDto {
+            securityEvents = securityEvents != null ? List.copyOf(securityEvents) : List.of();
+        }
+    }
+
+    public record SecurityEventDto(
+        UUID eventId,
+        QuizAttemptEventType eventType,
+        QuizEventSeverity severity,
+        String eventDetails,
+        OffsetDateTime occurredAt
     ) {
     }
 }

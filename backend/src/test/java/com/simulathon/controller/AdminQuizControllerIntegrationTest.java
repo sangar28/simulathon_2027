@@ -627,6 +627,86 @@ class AdminQuizControllerIntegrationTest {
         assertThat(questionRepository.countByQuizId(quiz.getId())).isEqualTo(1);
     }
 
+    @Test
+    void deletesUnusedQuizIncludingQuestionsAndImportsWhenNoAttemptsOrResultsExist() throws Exception {
+        Quiz quiz = createOpenQuiz();
+        byte[] validWorkbook = buildWorkbookBytes(
+            QuizExcelImportService.TEMPLATE_HEADERS,
+            List.of(
+                List.of("What is Youngs modulus unit?", "Pa", "N", "W", "J", "A", "4", "0", "Mechanics")
+            )
+        );
+        MvcResult preview = mockMvc.perform(
+                multipart("/api/v1/admin/quizzes/" + quiz.getId() + "/imports/preview")
+                    .file(new MockMultipartFile("file", "deletable.xlsx", XLSX_MIME, validWorkbook))
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+            )
+            .andExpect(status().isOk())
+            .andReturn();
+
+        String importId = objectMapper.readTree(preview.getResponse().getContentAsString())
+            .get("importId")
+            .asText();
+
+        mockMvc.perform(
+                post("/api/v1/admin/quizzes/" + quiz.getId() + "/imports/" + importId + "/confirm")
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+            )
+            .andExpect(status().isOk());
+
+        assertThat(questionRepository.countByQuizId(quiz.getId())).isEqualTo(1);
+        assertThat(importRepository.findByQuizIdOrderByCreatedAtDesc(quiz.getId())).hasSize(1);
+
+        // Participant token must be rejected
+        mockMvc.perform(
+                delete("/api/v1/admin/quizzes/" + quiz.getId())
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + participantToken)
+            )
+            .andExpect(status().isForbidden());
+
+        // Safe delete succeeds cleanly for quiz without attempts or team results
+        mockMvc.perform(
+                delete("/api/v1/admin/quizzes/" + quiz.getId())
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+            )
+            .andExpect(status().isNoContent());
+
+        assertThat(quizRepository.findById(quiz.getId())).isEmpty();
+        assertThat(questionRepository.countByQuizId(quiz.getId())).isZero();
+        assertThat(importRepository.findByQuizIdOrderByCreatedAtDesc(quiz.getId())).isEmpty();
+    }
+
+    @Test
+    void rejectsQuizDeletionWhenParticipantAttemptsExistAndPreservesAttemptHistory() throws Exception {
+        Quiz quiz = createOpenQuiz();
+        insertDirectQuestion(quiz, 1, "Attempted Q1?");
+
+        QuizAttempt attempt = new QuizAttempt();
+        attempt.setQuiz(quiz);
+        attempt.setParticipant(participant);
+        attempt.setTeam(participant.getTeam());
+        attempt.setAttemptNumber(1);
+        attempt.setStatus(QuizAttemptStatus.SUBMITTED);
+        attempt.setStartedAt(OffsetDateTime.now(ZoneOffset.UTC).minusMinutes(10));
+        attempt.setDurationMinutesSnapshot(45);
+        attempt.setDeadlineAt(OffsetDateTime.now(ZoneOffset.UTC).plusMinutes(35));
+        attempt.setSubmittedAt(OffsetDateTime.now(ZoneOffset.UTC).minusMinutes(2));
+        attempt.setScore(new BigDecimal("4.00"));
+        attempt.setMaxPossibleScore(new BigDecimal("4.00"));
+        attempt = attemptRepository.saveAndFlush(attempt);
+
+        mockMvc.perform(
+                delete("/api/v1/admin/quizzes/" + quiz.getId())
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+            )
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.message").value(containsString("participant attempts")));
+
+        assertThat(quizRepository.findById(quiz.getId())).isPresent();
+        assertThat(attemptRepository.findById(attempt.getId())).isPresent();
+        assertThat(questionRepository.countByQuizId(quiz.getId())).isEqualTo(1);
+    }
+
     private Quiz createOpenQuiz() {
         CompetitionPhase phase = phaseRepository.findByPhaseCode(PhaseCode.ROUND_1)
             .orElseGet(() -> {
