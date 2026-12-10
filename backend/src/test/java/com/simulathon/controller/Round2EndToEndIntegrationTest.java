@@ -1147,6 +1147,204 @@ class Round2EndToEndIntegrationTest {
         }
     }
 
+    @Test
+    void verifiesCriteriaDirectoryFiltersSummaryCountersPaginationAndUploadedFileAggregation() throws Exception {
+        // Reject unshortlistedTeam in Round 1 explicitly and leave another team untouched -> both excluded
+        scoringAndShortlistService.applyManualShortlistDecision(
+            unshortlistedTeam, round1, round2, false, admin, new BigDecimal("20.00"), new BigDecimal("40.00"), "Low R1"
+        );
+        Team pendingRound1Team = saveTeam("TH27-SIM-1099", "Untouched Team", "NIT Trichy");
+        saveParticipant(pendingRound1Team, "Pending Lead", "pend@nitt.edu", ParticipantRole.LEADER);
+
+        // Add 2 more Round 1 shortlisted teams to cover DRAFT, NOT_STARTED, SUBMITTED, EVALUATED
+        Team teamC = saveTeam("TH27-SIM-1004", "Hydro Pioneers", "PSG College of Technology");
+        Participant leaderC = saveParticipant(teamC, "Captain Hydro", "leader.c@psg.edu", ParticipantRole.LEADER);
+        String leaderCToken = jwtService.generateParticipantToken(leaderC, teamC);
+
+        Team teamD = saveTeam("TH27-SIM-1005", "Thermal Dynamics", "GCT Coimbatore");
+        saveParticipant(teamD, "Captain Thermal", "leader.d@gct.edu", ParticipantRole.LEADER);
+
+        scoringAndShortlistService.applyManualShortlistDecision(
+            teamC, round1, round2, true, admin, new BigDecimal("82.00"), new BigDecimal("40.00"), "Strong R1"
+        );
+        scoringAndShortlistService.applyManualShortlistDecision(
+            teamD, round1, round2, true, admin, new BigDecimal("79.00"), new BigDecimal("40.00"), "Solid R1"
+        );
+
+        byte[] pdfBytes = padPdf("%PDF-1.7\nCriteria Verification PDF", 100);
+        when(googleDriveClient.getFileMetadata(anyString())).thenAnswer(inv -> {
+            String driveId = inv.getArgument(0);
+            return new DriveFileMetadata(driveId, "doc.pdf", "application/pdf", 100L, "md5", "college@sece.ac.in", List.of("folder-" + shortlistedTeamA.getTeamRegistrationId()), false);
+        });
+
+        // Team A: 2 uploaded files + 1 cancelled file -> uploadedFileCount must be 2, finalized + evaluated + R3 SHORTLISTED
+        for (int i = 1; i <= 2; i++) {
+            InitiateRound2UploadRequest req = new InitiateRound2UploadRequest("a-" + i + ".pdf", 100L, "application/pdf", null, null, "crit-a-" + i);
+            MvcResult res = mockMvc.perform(post("/api/v1/participant/phases/ROUND_2/submission/files/initiate")
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + leaderAToken)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(objectMapper.writeValueAsString(req)))
+                .andExpect(status().isOk())
+                .andReturn();
+            String fId = objectMapper.readTree(res.getResponse().getContentAsString()).path("file").path("id").asText();
+            mockMvc.perform(put("/api/v1/participant/phases/ROUND_2/submission/files/" + fId + "/chunk?offset=0")
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + leaderAToken)
+                    .contentType(MediaType.APPLICATION_OCTET_STREAM)
+                    .content(pdfBytes))
+                .andExpect(status().isOk());
+            mockMvc.perform(post("/api/v1/participant/phases/ROUND_2/submission/files/" + fId + "/confirm")
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + leaderAToken))
+                .andExpect(status().isOk());
+        }
+        MvcResult cancelledA = mockMvc.perform(post("/api/v1/participant/phases/ROUND_2/submission/files/initiate")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + leaderAToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(new InitiateRound2UploadRequest("a-cancel.pdf", 100L, "application/pdf", null, null, "crit-a-cancel"))))
+            .andExpect(status().isOk())
+            .andReturn();
+        mockMvc.perform(post("/api/v1/participant/phases/ROUND_2/submission/files/"
+                + objectMapper.readTree(cancelledA.getResponse().getContentAsString()).path("file").path("id").asText() + "/cancel")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + leaderAToken))
+            .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/v1/participant/phases/ROUND_2/submission/submit")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + leaderAToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(new SaveRound2DraftRequest("Team A Final", null, null, null))))
+            .andExpect(status().isOk());
+
+        MvcResult critRes = mockMvc.perform(get("/api/v1/admin/round-2/criteria")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
+            .andExpect(status().isOk())
+            .andReturn();
+        JsonNode critJson = objectMapper.readTree(critRes.getResponse().getContentAsString());
+        List<SaveEvaluationRequest.CriterionScoreInput> scores = new ArrayList<>();
+        for (JsonNode item : critJson.path("items")) {
+            scores.add(new SaveEvaluationRequest.CriterionScoreInput(
+                UUID.fromString(item.path("id").asText()),
+                new BigDecimal(item.path("maxScore").asText()),
+                "Verified"
+            ));
+        }
+        mockMvc.perform(post("/api/v1/admin/round-2/submissions/teams/" + shortlistedTeamA.getId() + "/evaluate")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(
+                    new SaveEvaluationRequest(UUID.fromString(critJson.path("id").asText()), scores, "Top", true)
+                )))
+            .andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/admin/round-2/submissions/teams/" + shortlistedTeamA.getId() + "/shortlist")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(new AdminShortlistDecisionRequest(ShortlistDecisionType.SHORTLISTED, "R3 yes", null))))
+            .andExpect(status().isOk());
+
+        // Team B: 1 uploaded file, SUBMITTED, REJECTED for Round 3 (must still appear in Round 2 summary & REJECTED filter)
+        MvcResult resB = mockMvc.perform(post("/api/v1/participant/phases/ROUND_2/submission/files/initiate")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + leaderBToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(new InitiateRound2UploadRequest("b-1.pdf", 100L, "application/pdf", null, null, "crit-b-1"))))
+            .andExpect(status().isOk())
+            .andReturn();
+        String fBId = objectMapper.readTree(resB.getResponse().getContentAsString()).path("file").path("id").asText();
+        mockMvc.perform(put("/api/v1/participant/phases/ROUND_2/submission/files/" + fBId + "/chunk?offset=0")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + leaderBToken)
+                .contentType(MediaType.APPLICATION_OCTET_STREAM)
+                .content(pdfBytes))
+            .andExpect(status().isOk());
+        String teamBDriveId = submissionFileRepository.findById(UUID.fromString(fBId)).orElseThrow().getDriveFileId();
+        when(googleDriveClient.getFileMetadata(teamBDriveId)).thenReturn(
+            new DriveFileMetadata(teamBDriveId, "b-1.pdf", "application/pdf", 100L, "md5-b", "college@sece.ac.in", List.of("folder-" + shortlistedTeamB.getTeamRegistrationId()), false)
+        );
+        mockMvc.perform(post("/api/v1/participant/phases/ROUND_2/submission/files/" + fBId + "/confirm")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + leaderBToken))
+            .andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/participant/phases/ROUND_2/submission/submit")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + leaderBToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(new SaveRound2DraftRequest("Team B Final", null, null, null))))
+            .andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/admin/round-2/submissions/teams/" + shortlistedTeamB.getId() + "/shortlist")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(new AdminShortlistDecisionRequest(ShortlistDecisionType.REJECTED, "R3 no", null))))
+            .andExpect(status().isOk());
+
+        // Team C: DRAFT only, PENDING_REVIEW
+        mockMvc.perform(put("/api/v1/participant/phases/ROUND_2/submission/draft")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + leaderCToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(new SaveRound2DraftRequest("Hydro Draft", null, null, null))))
+            .andExpect(status().isOk());
+
+        // Team D: NOT_STARTED, PENDING_REVIEW
+
+        // Verify accurate summary counters + pagination page 0 & page 1
+        mockMvc.perform(get("/api/v1/admin/round-2/submissions?page=0&size=2")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.totalEligibleTeams").value(4))
+            .andExpect(jsonPath("$.submittedCount").value(2))
+            .andExpect(jsonPath("$.draftCount").value(1))
+            .andExpect(jsonPath("$.notStartedCount").value(1))
+            .andExpect(jsonPath("$.evaluatedCount").value(1))
+            .andExpect(jsonPath("$.shortlistedForRound3Count").value(1))
+            .andExpect(jsonPath("$.rejectedForRound3Count").value(1))
+            .andExpect(jsonPath("$.filteredCount").value(4))
+            .andExpect(jsonPath("$.totalPages").value(2))
+            .andExpect(jsonPath("$.availableColleges", hasSize(3)))
+            .andExpect(jsonPath("$.teams", hasSize(2)))
+            .andExpect(jsonPath("$.teams[0].teamRegistrationId").value("TH27-SIM-1001"))
+            .andExpect(jsonPath("$.teams[0].uploadedFileCount").value(2))
+            .andExpect(jsonPath("$.teams[1].teamRegistrationId").value("TH27-SIM-1002"))
+            .andExpect(jsonPath("$.teams[1].uploadedFileCount").value(1));
+
+        mockMvc.perform(get("/api/v1/admin/round-2/submissions?page=1&size=2")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.teams", hasSize(2)))
+            .andExpect(jsonPath("$.teams[0].teamRegistrationId").value("TH27-SIM-1004"))
+            .andExpect(jsonPath("$.teams[1].teamRegistrationId").value("TH27-SIM-1005"));
+
+        // Search by leader full name + college filter
+        mockMvc.perform(get("/api/v1/admin/round-2/submissions?search=Captain Hydro&college=PSG College of Technology")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.filteredCount").value(1))
+            .andExpect(jsonPath("$.teams[0].teamRegistrationId").value("TH27-SIM-1004"));
+
+        // Submission status filters: NOT_STARTED, DRAFT, EVALUATED
+        mockMvc.perform(get("/api/v1/admin/round-2/submissions?submissionStatus=NOT_STARTED")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.filteredCount").value(1))
+            .andExpect(jsonPath("$.teams[0].teamRegistrationId").value("TH27-SIM-1005"));
+
+        mockMvc.perform(get("/api/v1/admin/round-2/submissions?submissionStatus=DRAFT")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.filteredCount").value(1))
+            .andExpect(jsonPath("$.teams[0].teamRegistrationId").value("TH27-SIM-1004"));
+
+        mockMvc.perform(get("/api/v1/admin/round-2/submissions?submissionStatus=EVALUATED")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.filteredCount").value(1))
+            .andExpect(jsonPath("$.teams[0].teamRegistrationId").value("TH27-SIM-1001"));
+
+        // Shortlist status filters: REJECTED and PENDING_REVIEW
+        mockMvc.perform(get("/api/v1/admin/round-2/submissions?shortlistStatus=REJECTED")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.filteredCount").value(1))
+            .andExpect(jsonPath("$.teams[0].teamRegistrationId").value("TH27-SIM-1002"));
+
+        mockMvc.perform(get("/api/v1/admin/round-2/submissions?shortlistStatus=PENDING_REVIEW")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.filteredCount").value(2));
+    }
+
     private Team saveTeam(String regId, String name, String college) {
         Team t = new Team();
         t.setTeamRegistrationId(regId);
