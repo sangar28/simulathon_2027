@@ -97,6 +97,23 @@ public class PhaseSubmission {
     @Column(name = "evaluated_at")
     private OffsetDateTime evaluatedAt;
 
+    @Column(name = "notes", columnDefinition = "TEXT")
+    private String notes;
+
+    @Size(max = 128)
+    @Column(name = "drive_folder_id", length = 128)
+    private String driveFolderId;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "last_modified_by_participant_id")
+    private Participant lastModifiedByParticipant;
+
+    @Column(name = "evaluation_criteria_version")
+    private Integer evaluationCriteriaVersion;
+
+    @Column(name = "evaluation_finalized", nullable = false)
+    private boolean evaluationFinalized = false;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;
 
@@ -246,6 +263,46 @@ public class PhaseSubmission {
 
     public void setEvaluatedAt(OffsetDateTime evaluatedAt) {
         this.evaluatedAt = evaluatedAt;
+    }
+
+    public String getNotes() {
+        return notes;
+    }
+
+    public void setNotes(String notes) {
+        this.notes = notes;
+    }
+
+    public String getDriveFolderId() {
+        return driveFolderId;
+    }
+
+    public void setDriveFolderId(String driveFolderId) {
+        this.driveFolderId = driveFolderId;
+    }
+
+    public Participant getLastModifiedByParticipant() {
+        return lastModifiedByParticipant;
+    }
+
+    public void setLastModifiedByParticipant(Participant lastModifiedByParticipant) {
+        this.lastModifiedByParticipant = lastModifiedByParticipant;
+    }
+
+    public Integer getEvaluationCriteriaVersion() {
+        return evaluationCriteriaVersion;
+    }
+
+    public void setEvaluationCriteriaVersion(Integer evaluationCriteriaVersion) {
+        this.evaluationCriteriaVersion = evaluationCriteriaVersion;
+    }
+
+    public boolean isEvaluationFinalized() {
+        return evaluationFinalized;
+    }
+
+    public void setEvaluationFinalized(boolean evaluationFinalized) {
+        this.evaluationFinalized = evaluationFinalized;
     }
 
     public OffsetDateTime getCreatedAt() {

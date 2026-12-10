@@ -5,6 +5,7 @@ import {
   Award,
   CalendarRange,
   FileSpreadsheet,
+  FolderKanban,
   LayoutDashboard,
   LogOut,
   LucideIcon,
@@ -30,6 +31,7 @@ const BASE_ADMIN_NAV_ITEMS: AdminNavItem[] = [
   { label: 'Quiz Management', to: '/admin/quizzes', icon: FileSpreadsheet },
   { label: 'Team Monitoring', to: '/admin/teams', icon: Users },
   { label: 'Shortlisting', to: '/admin/shortlisting', icon: Award },
+  { label: 'Round 2 Review', to: '/admin/round-2', icon: FolderKanban },
 ];
 
 const SUPER_ADMIN_NAV_ITEM: AdminNavItem = {
@@ -44,6 +46,7 @@ const ROUTE_TITLES: Array<{ match: (pathname: string) => boolean; title: string 
   { match: (p) => p.startsWith('/admin/quizzes'), title: 'Quiz Management' },
   { match: (p) => p.startsWith('/admin/teams'), title: 'Team Monitoring' },
   { match: (p) => p.startsWith('/admin/shortlisting'), title: 'Shortlisting' },
+  { match: (p) => p.startsWith('/admin/round-2'), title: 'Round 2 Review & Evaluation' },
   { match: (p) => p.startsWith('/admin/admins'), title: 'Admin Account Management' },
 ];
 

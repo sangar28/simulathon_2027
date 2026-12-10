@@ -1,5 +1,6 @@
 const DEFAULT_API_BASE_URL = 'http://localhost:8080';
 const DEFAULT_TIMEOUT_MS = 30000;
+const DEFAULT_DOWNLOAD_TIMEOUT_MS = 300000;
 
 export interface ApiErrorPayload {
   timestamp?: string;
@@ -53,6 +54,7 @@ export interface DownloadBlobOptions {
   authScope?: AuthScope;
   onUnauthorized?: UnauthorizedHandler;
   accept?: string;
+  timeoutMs?: number;
 }
 
 export interface BlobDownloadResult {
@@ -83,7 +85,7 @@ export function setUnauthorizedHandler(handler: UnauthorizedHandler | null): () 
 }
 
 export function getApiBaseUrl(): string {
-  const configured = import.meta.env.VITE_API_BASE_URL;
+  const configured = typeof import.meta !== 'undefined' ? import.meta.env?.VITE_API_BASE_URL : undefined;
   const raw =
     typeof configured === 'string' && configured.trim().length > 0
       ? configured.trim()
@@ -184,6 +186,7 @@ interface ExecuteFetchParams {
   headers: Record<string, string>;
   body?: BodyInit;
   callerSignal?: AbortSignal;
+  timeoutMs?: number;
 }
 
 async function executeFetch({
@@ -192,15 +195,16 @@ async function executeFetch({
   headers,
   body,
   callerSignal,
+  timeoutMs = DEFAULT_TIMEOUT_MS,
 }: ExecuteFetchParams): Promise<Response> {
   const url = `${getApiBaseUrl()}${path}`;
   const controller = new AbortController();
-  const timeoutId = window.setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS);
+  const timeoutId = globalThis.setTimeout(() => controller.abort(), timeoutMs);
 
   const onCallerAbort = () => controller.abort();
   if (callerSignal) {
     if (callerSignal.aborted) {
-      window.clearTimeout(timeoutId);
+      globalThis.clearTimeout(timeoutId);
       controller.abort();
     } else {
       callerSignal.addEventListener('abort', onCallerAbort, { once: true });
@@ -234,7 +238,7 @@ async function executeFetch({
       true
     );
   } finally {
-    window.clearTimeout(timeoutId);
+    globalThis.clearTimeout(timeoutId);
     callerSignal?.removeEventListener('abort', onCallerAbort);
   }
 }
@@ -378,6 +382,7 @@ export async function downloadBlob(
     authScope = 'participant',
     onUnauthorized,
     accept = '*/*',
+    timeoutMs = DEFAULT_DOWNLOAD_TIMEOUT_MS,
   } = options;
 
   const headers: Record<string, string> = {
@@ -392,6 +397,7 @@ export async function downloadBlob(
     method: 'GET',
     headers,
     callerSignal,
+    timeoutMs,
   });
 
   if (!response.ok) {
@@ -413,4 +419,187 @@ export async function downloadBlob(
     filename,
     contentType,
   };
+}
+
+export interface BinaryChunkUploadOptions {
+  token?: string | null;
+  signal?: AbortSignal;
+  skipUnauthorizedHandler?: boolean;
+  authScope?: AuthScope;
+  onUnauthorized?: UnauthorizedHandler;
+  onProgress?: (loadedBytes: number, totalBytes: number) => void;
+  timeoutMs?: number;
+}
+
+export async function putBinaryChunk<TResponse>(
+  path: string,
+  chunk: Blob,
+  options: BinaryChunkUploadOptions = {}
+): Promise<TResponse> {
+  const {
+    token,
+    signal: callerSignal,
+    skipUnauthorizedHandler = false,
+    authScope = 'participant',
+    onUnauthorized,
+    onProgress,
+    timeoutMs = 120_000,
+  } = options;
+
+  const url = `${getApiBaseUrl()}${path}`;
+
+  if (typeof XMLHttpRequest !== 'undefined') {
+    return new Promise<TResponse>((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      let settled = false;
+
+      const finishReject = (err: ApiClientError) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(err);
+      };
+
+      const finishResolve = (val: TResponse) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve(val);
+      };
+
+      const onAbort = () => {
+        xhr.abort();
+        finishReject(new ApiClientError('Request cancelled.', 0, undefined, true));
+      };
+
+      const cleanup = () => {
+        callerSignal?.removeEventListener('abort', onAbort);
+      };
+
+      if (callerSignal) {
+        if (callerSignal.aborted) {
+          reject(new ApiClientError('Request cancelled.', 0, undefined, true));
+          return;
+        }
+        callerSignal.addEventListener('abort', onAbort, { once: true });
+      }
+
+      xhr.open('PUT', url, true);
+      xhr.timeout = timeoutMs;
+      xhr.setRequestHeader('Accept', 'application/json');
+      xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+      if (token) {
+        xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+      }
+
+      if (onProgress && xhr.upload) {
+        xhr.upload.onprogress = (event: ProgressEvent) => {
+          const total = event.lengthComputable && event.total > 0 ? event.total : chunk.size;
+          onProgress(Math.min(event.loaded, total), total);
+        };
+      }
+
+      xhr.onload = () => {
+        if (xhr.status >= 200 && xhr.status < 300) {
+          try {
+            const parsed = xhr.responseText ? (JSON.parse(xhr.responseText) as TResponse) : (undefined as TResponse);
+            finishResolve(parsed);
+          } catch {
+            finishReject(new ApiClientError('Invalid server response during chunk upload.', xhr.status));
+          }
+          return;
+        }
+
+        if (xhr.status === 401 && token && !skipUnauthorizedHandler) {
+          const callback = resolveUnauthorizedCallback(authScope, onUnauthorized);
+          callback?.();
+        }
+
+        let payload: ApiErrorPayload = {};
+        try {
+          if (xhr.responseText?.trim()) {
+            payload = JSON.parse(xhr.responseText) as ApiErrorPayload;
+          }
+        } catch {
+          // ignore non-JSON
+        }
+
+        const retryHeader = xhr.getResponseHeader('Retry-After');
+        const retryAfterSeconds =
+          retryHeader && /^\d+$/.test(retryHeader.trim()) ? Number(retryHeader.trim()) : undefined;
+
+        const fallbackMessage =
+          xhr.status === 401
+            ? 'Your authentication session is missing or expired. Please sign in again.'
+            : xhr.status === 403
+              ? 'You do not have permission to perform this action.'
+              : xhr.status >= 500
+                ? 'An unexpected server error occurred while uploading chunk.'
+                : 'File chunk upload failed. Please try again.';
+
+        finishReject(
+          new ApiClientError(
+            payload.message || fallbackMessage,
+            xhr.status,
+            payload.validationErrors,
+            false,
+            retryAfterSeconds
+          )
+        );
+      };
+
+      xhr.onerror = () => {
+        finishReject(
+          new ApiClientError(
+            'Unable to connect to the server while uploading chunk. Please check your network connection.',
+            0,
+            undefined,
+            true
+          )
+        );
+      };
+
+      xhr.ontimeout = () => {
+        finishReject(
+          new ApiClientError(
+            'Chunk upload timed out. Please retry the upload.',
+            0,
+            undefined,
+            true
+          )
+        );
+      };
+
+      xhr.send(chunk);
+    });
+  }
+
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    'Content-Type': 'application/octet-stream',
+  };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  const response = await executeFetch({
+    path,
+    method: 'PUT',
+    headers,
+    body: chunk,
+    callerSignal,
+  });
+
+  if (!response.ok) {
+    await throwApiErrorFromResponse(
+      response,
+      token,
+      skipUnauthorizedHandler,
+      authScope,
+      onUnauthorized
+    );
+  }
+
+  const text = await response.text();
+  return (text.trim().length > 0 ? JSON.parse(text) : undefined) as TResponse;
 }

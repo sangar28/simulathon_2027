@@ -176,6 +176,19 @@ public class GlobalExceptionHandler {
         );
     }
 
+    @ExceptionHandler(DriveStorageException.class)
+    public ResponseEntity<ApiErrorResponse> handleDriveStorageException(
+        DriveStorageException ex,
+        HttpServletRequest request
+    ) {
+        return buildError(
+            ex.getHttpStatus(),
+            ex.getMessage(),
+            request.getRequestURI(),
+            null
+        );
+    }
+
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     public ResponseEntity<ApiErrorResponse> handleMaxUploadSizeExceeded(
         MaxUploadSizeExceededException ex,

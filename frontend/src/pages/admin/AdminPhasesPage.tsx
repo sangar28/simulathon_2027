@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { CalendarRange, Edit3, RefreshCw } from 'lucide-react';
+import { Edit3, RefreshCw } from 'lucide-react';
 import { PhaseEditModal } from '../../components/admin/PhaseEditModal';
 import {
   AppAlert,
@@ -13,12 +13,66 @@ import type { AppBadgeTone, AppSpecRow } from '../../components/ui';
 import { useAdminAuth } from '../../context/AdminAuthContext';
 import { listAdminPhases } from '../../services/adminPhaseService';
 import { ApiClientError } from '../../services/apiClient';
-import type { CompetitionPhase, PhaseStatus } from '../../types/admin';
+import type { CompetitionPhase, PhaseCode, PhaseStatus } from '../../types/admin';
 import {
   formatDateDisplay,
   formatDateTimeDisplay,
   formatTimeDisplay,
 } from '../../utils/adminDateTime';
+
+const REQUIRED_PHASE_TEMPLATES: Record<
+  PhaseCode,
+  { displayOrder: number; title: string; description: string }
+> = {
+  ROUND_1: {
+    displayOrder: 1,
+    title: 'Round 1 — Engineering Olympiad',
+    description:
+      'Online individual MCQ engineering assessment covering engineering fundamentals and analytical reasoning.',
+  },
+  ROUND_2: {
+    displayOrder: 2,
+    title: 'Round 2 — Engineering Ideation & Design',
+    description:
+      'Shortlisted teams submit their engineering idea, problem analysis, sketches, drawings, CAD representations, working principle, materials, feasibility, and expected performance.',
+  },
+  ROUND_3: {
+    displayOrder: 3,
+    title: 'Round 3 — Simulation & Hardware Challenge',
+    description:
+      'Final offline competition at Sri Eshwar College of Engineering, Coimbatore.',
+  },
+};
+
+function buildMissingPhasePlaceholder(phaseCode: PhaseCode): CompetitionPhase {
+  const template = REQUIRED_PHASE_TEMPLATES[phaseCode];
+  const now = new Date().toISOString();
+  return {
+    id: `uninitialized-${phaseCode}`,
+    phaseCode,
+    displayOrder: template.displayOrder,
+    title: template.title,
+    description: template.description,
+    instructions: null,
+    timezone: 'Asia/Kolkata',
+    startAt: null,
+    endAt: null,
+    status: 'DRAFT',
+    enabled: false,
+    problemStatementTitle: null,
+    problemStatementContent: null,
+    problemStatementPublishedAt: null,
+    submissionOpenAt: null,
+    submissionDeadlineAt: null,
+    eventDate: null,
+    reportingTime: null,
+    eventStartTime: null,
+    eventEndTime: null,
+    venue: null,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
 
 const STATUS_BADGE_TONE: Record<PhaseStatus, AppBadgeTone> = {
   DRAFT: 'neutral',
@@ -243,20 +297,37 @@ export const AdminPhasesPage: React.FC = () => {
         </AppCard>
       )}
 
-      {!isLoading && !loadError && phases.length === 0 && (
-        <AppCard variant="surface" accent="amber" padding="lg">
-          <div className="admin-empty-state" role="status">
-            <div className="admin-empty-icon" aria-hidden="true">
-              <CalendarRange size={20} />
+      {!isLoading && !loadError && (() => {
+        const missingCodes = (['ROUND_1', 'ROUND_2', 'ROUND_3'] as PhaseCode[]).filter(
+          (code) => !phases.some((p) => p.phaseCode === code)
+        );
+        if (missingCodes.length === 0) return null;
+        return (
+          <AppCard variant="surface" accent="amber" padding="lg">
+            <AppSectionHeader
+              eyebrow="MISSING PHASE RECORDS"
+              title="Initialize Unconfigured Competition Phases"
+              subtitle="Shortlisting and submissions require target competition phases to exist. Configure any missing phase below."
+              headingAs="h3"
+            />
+            <div className="admin-action-row" style={{ marginTop: '14px' }}>
+              {missingCodes.map((code) => (
+                <AppButton
+                  key={code}
+                  variant="primary"
+                  size="sm"
+                  onClick={() => {
+                    setSuccessMessage(null);
+                    setEditingPhase(buildMissingPhasePlaceholder(code));
+                  }}
+                >
+                  Configure {code}
+                </AppButton>
+              ))}
             </div>
-            <h3 className="admin-empty-title">No competition phases configured</h3>
-            <p className="admin-empty-copy">
-              No records were returned by `/api/v1/admin/phases`. Ensure Flyway migrations have
-              seeded the default phases or refresh to check again.
-            </p>
-          </div>
-        </AppCard>
-      )}
+          </AppCard>
+        );
+      })()}
 
       {!isLoading && phases.length > 0 && (
         <div className="portal-stack">

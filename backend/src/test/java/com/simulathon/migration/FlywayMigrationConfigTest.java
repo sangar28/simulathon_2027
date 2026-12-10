@@ -147,7 +147,27 @@ class FlywayMigrationConfigTest {
     }
 
     @Test
-    void allMigrationScriptsResolveInStrictVersionOrderV1ThroughV6() throws Exception {
+    void v7MigrationDefinesRound2SubmissionsDrivePolicyEvaluationAndPhaseSeed() throws Exception {
+        ClassPathResource migration =
+            new ClassPathResource("db/migration/V7__round2_submissions_drive_policy_evaluation.sql");
+
+        assertThat(migration.exists()).isTrue();
+
+        String sql = new String(migration.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+
+        assertThat(sql)
+            .doesNotContain("IF NOT EXISTS")
+            .contains("INSERT INTO competition_phases")
+            .contains("ALTER TABLE phase_submissions")
+            .contains("CREATE TABLE phase_submission_policies")
+            .contains("CREATE TABLE phase_submission_files")
+            .contains("CREATE TABLE phase_evaluation_criteria_versions")
+            .contains("CREATE TABLE phase_evaluation_criteria_items")
+            .contains("CREATE TABLE phase_submission_evaluations");
+    }
+
+    @Test
+    void allMigrationScriptsResolveInStrictVersionOrderV1ThroughV7() throws Exception {
         PathMatchingResourcePatternResolver resolver = new PathMatchingResourcePatternResolver();
         Resource[] resources = resolver.getResources("classpath:db/migration/V*.sql");
 
@@ -162,7 +182,8 @@ class FlywayMigrationConfigTest {
             "V3__add_admin_active_status.sql",
             "V4__competition_phases_and_quiz_engine.sql",
             "V5__add_admin_role.sql",
-            "V6__secure_exam_mode.sql"
+            "V6__secure_exam_mode.sql",
+            "V7__round2_submissions_drive_policy_evaluation.sql"
         );
     }
 }

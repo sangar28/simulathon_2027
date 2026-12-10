@@ -36,6 +36,7 @@ const AdminTeamsPage = React.lazy(() => import('../pages/admin/AdminTeamsPage'))
 const AdminShortlistingPage = React.lazy(
   () => import('../pages/admin/AdminShortlistingPage')
 );
+const AdminRound2Page = React.lazy(() => import('../pages/admin/AdminRound2Page'));
 const AdminAccountsPage = React.lazy(() => import('../pages/admin/AdminAccountsPage'));
 
 const AdminRouteFallback: React.FC = () => (
@@ -98,6 +99,7 @@ export const AppRouter: React.FC = () => {
           <Route path="quizzes/:quizId" element={<AdminQuizDetailPage />} />
           <Route path="teams" element={<AdminTeamsPage />} />
           <Route path="shortlisting" element={<AdminShortlistingPage />} />
+          <Route path="round-2" element={<AdminRound2Page />} />
           <Route element={<SuperAdminRoute />}>
             <Route path="admins" element={<AdminAccountsPage />} />
           </Route>

@@ -66,9 +66,10 @@ public class ParticipantPhaseService {
             .stream()
             .collect(Collectors.toMap(tps -> tps.getPhase().getPhaseCode(), tps -> tps, (a, b) -> a));
 
-        String round1ShortlistDecision = resolveRound1Decision(statusByPhase.get(PhaseCode.ROUND_1));
+        TeamPhaseStatus round1Record = statusByPhase.get(PhaseCode.ROUND_1);
+        String round1ShortlistDecision = resolveRound1Decision(round1Record);
         TeamPhaseStatus round2Record = statusByPhase.get(PhaseCode.ROUND_2);
-        boolean round2TeamEligible = round2Record != null && round2Record.getEligibilityStatus().canParticipateInPhase();
+        boolean round2TeamEligible = teamScoringAndShortlistService.isTeamEligibleForRound2(round1Record, round2Record);
 
         return phaseRepository.findAllByOrderByDisplayOrderAsc().stream()
             .filter(phase -> phase.isEnabled() && phase.getStatus() != PhaseStatus.DRAFT)

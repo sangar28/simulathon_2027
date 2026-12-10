@@ -2,6 +2,7 @@ package com.simulathon.repository;
 
 import com.simulathon.entity.Participant;
 import jakarta.persistence.LockModeType;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -19,6 +20,9 @@ public interface ParticipantRepository extends JpaRepository<Participant, UUID> 
     List<Participant> findByTeamId(UUID teamId);
 
     List<Participant> findByTeamIdOrderByRoleAscFullNameAsc(UUID teamId);
+
+    @EntityGraph(attributePaths = "team")
+    List<Participant> findByTeamIdInOrderByRoleAscFullNameAsc(Collection<UUID> teamIds);
 
     @EntityGraph(attributePaths = "team")
     List<Participant> findAllByOrderByRoleAscFullNameAsc();

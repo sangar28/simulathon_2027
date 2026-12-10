@@ -257,7 +257,27 @@ public class TeamScoringAndShortlistService {
         if (phaseCode == PhaseCode.ROUND_1 && phaseStatus.isEmpty()) {
             return true;
         }
+        if (phaseCode == PhaseCode.ROUND_2) {
+            Optional<TeamPhaseStatus> round1Status = teamPhaseStatusRepository.findByTeamIdAndPhasePhaseCode(teamId, PhaseCode.ROUND_1);
+            return isTeamEligibleForRound2(round1Status.orElse(null), phaseStatus.orElse(null));
+        }
         return phaseStatus.map(status -> status.getEligibilityStatus().canParticipateInPhase()).orElse(false);
+    }
+
+    /**
+     * Round 2 eligibility depends on the Round 1 shortlist decision rather than downstream
+     * Round 3 shortlisting outcomes; a Round 3 rejection preserves read-only Round 2 access.
+     */
+    public boolean isTeamEligibleForRound2(TeamPhaseStatus round1Status, TeamPhaseStatus round2Status) {
+        if (round1Status != null) {
+            boolean shortlistedFromRound1 = round1Status.getEligibilityStatus() == TeamPhaseEligibilityStatus.SHORTLISTED
+                || round1Status.isShortlistedForNextRound();
+            if (!shortlistedFromRound1) {
+                return false;
+            }
+            return round2Status == null || round2Status.getEligibilityStatus() != TeamPhaseEligibilityStatus.NOT_ELIGIBLE;
+        }
+        return round2Status != null && round2Status.getEligibilityStatus().canParticipateInPhase();
     }
 
     /**
