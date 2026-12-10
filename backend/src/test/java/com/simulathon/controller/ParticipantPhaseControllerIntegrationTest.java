@@ -164,6 +164,15 @@ class ParticipantPhaseControllerIntegrationTest {
 
         mockMvc.perform(get("/api/v1/participant/phases/ROUND_2/access"))
             .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(get("/api/v1/participant/phases/shortlist-status"))
+            .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(
+                get("/api/v1/participant/phases/shortlist-status")
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+            )
+            .andExpect(status().isForbidden());
     }
 
     @Test
@@ -254,6 +263,163 @@ class ParticipantPhaseControllerIntegrationTest {
                     .header(HttpHeaders.AUTHORIZATION, "Bearer " + pendingToken)
             )
             .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void shortlistStatusReflectsAuthoritativeDecisionEvenWhenPhasesAreDraftOrDisabled() throws Exception {
+        // Put ROUND_2 in DRAFT (enabled=false) and disable ROUND_1 (mirrors post-Round-1 staging transition)
+        CompetitionPhase round1 = phaseRepository.findByPhaseCode(PhaseCode.ROUND_1).orElseThrow();
+        round1.setEnabled(false);
+        round1.setStatus(PhaseStatus.CLOSED);
+        phaseRepository.saveAndFlush(round1);
+
+        CompetitionPhase round2 = phaseRepository.findByPhaseCode(PhaseCode.ROUND_2).orElseThrow();
+        round2.setEnabled(false);
+        round2.setStatus(PhaseStatus.DRAFT);
+        phaseRepository.saveAndFlush(round2);
+
+        // Admin shortlists shortlistedTeam and rejects rejectedTeam; pendingTeam untouched
+        mockMvc.perform(
+                post("/api/v1/admin/phases/ROUND_1/teams/" + shortlistedTeam.getId() + "/shortlist")
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(objectMapper.writeValueAsString(
+                        new AdminShortlistDecisionRequest(ShortlistDecisionType.SHORTLISTED, "Top design approach", null)
+                    ))
+            )
+            .andExpect(status().isOk());
+
+        mockMvc.perform(
+                post("/api/v1/admin/phases/ROUND_1/teams/" + rejectedTeam.getId() + "/shortlist")
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(objectMapper.writeValueAsString(
+                        new AdminShortlistDecisionRequest(ShortlistDecisionType.REJECTED, "Needs refinement", null)
+                    ))
+            )
+            .andExpect(status().isOk());
+
+        // Hidden DRAFT/disabled phases are still omitted from /phases (no confidential brief leak)
+        mockMvc.perform(
+                get("/api/v1/participant/phases")
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + shortlistedToken)
+            )
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$", hasSize(1)))
+            .andExpect(jsonPath("$[0].phaseCode").value("ROUND_3"));
+
+        // Yet /phases/shortlist-status returns exact persisted decisions across repeated fetches (refresh-safe)
+        for (int attempt = 0; attempt < 2; attempt++) {
+            MvcResult res = mockMvc.perform(
+                    get("/api/v1/participant/phases/shortlist-status")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + shortlistedToken)
+                )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.teamRegistrationId").value("TH27-SIM-0201"))
+                .andExpect(jsonPath("$.isTeamLeader").value(true))
+                .andExpect(jsonPath("$.shortlistDecision").value("SHORTLISTED"))
+                .andExpect(jsonPath("$.round1EligibilityStatus").value("SHORTLISTED"))
+                .andExpect(jsonPath("$.round2EligibilityStatus").value("ELIGIBLE"))
+                .andExpect(jsonPath("$.round2Eligible").value(true))
+                .andExpect(jsonPath("$.round2PhasePublished").value(false))
+                .andExpect(jsonPath("$.round2Unlocked").value(false))
+                .andReturn();
+            assertThat(res.getResponse().getContentAsString())
+                .doesNotContain("Top design approach")
+                .doesNotContain("Torque Force")
+                .doesNotContain("Confidential Round 2 Design Brief");
+        }
+
+        // Non-leader member of shortlisted team sees SHORTLISTED with isTeamLeader=false
+        Participant nonLeaderMember = shortlistedTeam.getParticipants().get(1);
+        String memberToken = jwtService.generateParticipantToken(nonLeaderMember, shortlistedTeam);
+        mockMvc.perform(
+                get("/api/v1/participant/phases/shortlist-status")
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + memberToken)
+            )
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.isTeamLeader").value(false))
+            .andExpect(jsonPath("$.shortlistDecision").value("SHORTLISTED"))
+            .andExpect(jsonPath("$.round2Eligible").value(true));
+
+        // Rejected team sees NOT_SHORTLISTED; pending team sees PENDING_REVIEW
+        mockMvc.perform(
+                get("/api/v1/participant/phases/shortlist-status")
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + rejectedToken)
+            )
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.shortlistDecision").value("NOT_SHORTLISTED"))
+            .andExpect(jsonPath("$.round2Eligible").value(false))
+            .andExpect(jsonPath("$.round2Unlocked").value(false));
+
+        mockMvc.perform(
+                get("/api/v1/participant/phases/shortlist-status")
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + pendingToken)
+            )
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.shortlistDecision").value("PENDING_REVIEW"))
+            .andExpect(jsonPath("$.round2Eligible").value(false))
+            .andExpect(jsonPath("$.round2Unlocked").value(false));
+
+        // Once admin publishes ROUND_2, round2Unlocked flips true while preserving SHORTLISTED
+        round2.setEnabled(true);
+        round2.setStatus(PhaseStatus.OPEN);
+        phaseRepository.saveAndFlush(round2);
+
+        mockMvc.perform(
+                get("/api/v1/participant/phases/shortlist-status")
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + shortlistedToken)
+            )
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.shortlistDecision").value("SHORTLISTED"))
+            .andExpect(jsonPath("$.round2PhasePublished").value(true))
+            .andExpect(jsonPath("$.round2Unlocked").value(true));
+    }
+
+    @Test
+    void round3RejectionDoesNotOverwriteRound1ShortlistDecisionOrRevokeRound2ReadAccess() throws Exception {
+        mockMvc.perform(
+                post("/api/v1/admin/phases/ROUND_1/teams/" + shortlistedTeam.getId() + "/shortlist")
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(objectMapper.writeValueAsString(
+                        new AdminShortlistDecisionRequest(ShortlistDecisionType.SHORTLISTED, "Advance R2", null)
+                    ))
+            )
+            .andExpect(status().isOk());
+
+        // Later reject team for Round 3
+        mockMvc.perform(
+                post("/api/v1/admin/round-2/submissions/teams/" + shortlistedTeam.getId() + "/shortlist")
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(objectMapper.writeValueAsString(
+                        new AdminShortlistDecisionRequest(ShortlistDecisionType.REJECTED, "Not selected for R3", null)
+                    ))
+            )
+            .andExpect(status().isOk());
+
+        // Team remains shortlisted from Round 1 with Round 2 read access preserved
+        mockMvc.perform(
+                get("/api/v1/participant/phases/shortlist-status")
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + shortlistedToken)
+            )
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.shortlistDecision").value("SHORTLISTED"))
+            .andExpect(jsonPath("$.round1EligibilityStatus").value("SHORTLISTED"))
+            .andExpect(jsonPath("$.round2EligibilityStatus").value("REJECTED"))
+            .andExpect(jsonPath("$.round3EligibilityStatus").value("NOT_ELIGIBLE"))
+            .andExpect(jsonPath("$.round2Eligible").value(true))
+            .andExpect(jsonPath("$.round2Unlocked").value(true));
+
+        mockMvc.perform(
+                get("/api/v1/participant/phases")
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + shortlistedToken)
+            )
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$[0].shortlistDecision").value("SHORTLISTED"))
+            .andExpect(jsonPath("$[1].shortlistDecision").value("SHORTLISTED"))
+            .andExpect(jsonPath("$[1].round2Unlocked").value(true));
     }
 
     private Team createTeam(String regId, String name) {

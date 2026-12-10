@@ -367,6 +367,31 @@ export async function getParticipantQuizResult(
   );
 }
 
+export interface ParticipantShortlistStatus {
+  teamRegistrationId: string;
+  teamName: string;
+  isTeamLeader: boolean;
+  shortlistDecision: ParticipantShortlistDecision;
+  round1EligibilityStatus: ParticipantTeamEligibilityStatus;
+  round2EligibilityStatus: ParticipantTeamEligibilityStatus;
+  round3EligibilityStatus: ParticipantTeamEligibilityStatus;
+  round2Eligible: boolean;
+  round2PhasePublished: boolean;
+  round2Unlocked: boolean;
+  decidedAt: string | null;
+}
+
+export async function getParticipantShortlistStatus(
+  accessToken: string,
+  signal?: AbortSignal
+): Promise<ParticipantShortlistStatus> {
+  return getJson<ParticipantShortlistStatus>('/api/v1/participant/phases/shortlist-status', {
+    token: accessToken,
+    authScope: 'participant',
+    signal,
+  });
+}
+
 export async function listParticipantPhases(
   accessToken: string,
   signal?: AbortSignal

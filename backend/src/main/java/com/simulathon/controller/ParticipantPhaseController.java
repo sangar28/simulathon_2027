@@ -34,6 +34,13 @@ public class ParticipantPhaseController {
         return ResponseEntity.ok(participantPhaseService.listParticipantPhases(participantUser));
     }
 
+    @GetMapping("/shortlist-status")
+    public ResponseEntity<com.simulathon.dto.ParticipantShortlistStatusDto> getShortlistStatus(
+        @AuthenticationPrincipal AuthenticatedUser user
+    ) {
+        return ResponseEntity.ok(participantPhaseService.getShortlistStatus(user));
+    }
+
     @GetMapping("/{phaseCode}/access")
     public ResponseEntity<ParticipantPhaseAccessDto> getAuthorizedPhaseAccess(
         @PathVariable PhaseCode phaseCode,

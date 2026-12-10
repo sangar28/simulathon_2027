@@ -2,38 +2,33 @@ import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, Play, Trophy, Users } from 'lucide-react';
 import {
+  AppAlert,
   AppBadge,
   AppCard,
   AppSectionHeader,
   AppSpecTable,
 } from '../../components/ui';
-import type { AppBadgeTone } from '../../components/ui';
 import { useAuth } from '../../context/AuthContext';
 import {
+  getParticipantShortlistStatus,
   listParticipantPhases,
   listParticipantQuizzes,
   ParticipantPhaseOverview,
   ParticipantQuizSummary,
-  ParticipantShortlistDecision,
+  ParticipantShortlistStatus,
 } from '../../services/participantPortalService';
-
-function getShortlistBadge(
-  decision: ParticipantShortlistDecision
-): { label: string; tone: AppBadgeTone } {
-  if (decision === 'SHORTLISTED') {
-    return { label: 'Shortlisted for Round 2', tone: 'success' };
-  }
-  if (decision === 'NOT_SHORTLISTED') {
-    return { label: 'Not Shortlisted', tone: 'danger' };
-  }
-  return { label: 'Pending Review', tone: 'gold' };
-}
+import {
+  getRound1ShortlistBadge,
+  resolveEffectiveRound2Status,
+} from '../../utils/shortlistStatus';
 
 export const ParticipantOverviewPage: React.FC = () => {
   const { participant, claims, accessToken } = useAuth();
 
   const [quizzes, setQuizzes] = useState<ParticipantQuizSummary[]>([]);
   const [phases, setPhases] = useState<ParticipantPhaseOverview[]>([]);
+  const [shortlistStatus, setShortlistStatus] = useState<ParticipantShortlistStatus | null>(null);
+  const [statusError, setStatusError] = useState<string | null>(null);
   const [isLoadingStatus, setIsLoadingStatus] = useState(true);
 
   useEffect(() => {
@@ -44,15 +39,23 @@ export const ParticipantOverviewPage: React.FC = () => {
 
     const controller = new AbortController();
     setIsLoadingStatus(true);
+    setStatusError(null);
 
     Promise.all([
       listParticipantQuizzes(accessToken, controller.signal).catch(() => [] as ParticipantQuizSummary[]),
       listParticipantPhases(accessToken, controller.signal).catch(() => [] as ParticipantPhaseOverview[]),
+      getParticipantShortlistStatus(accessToken, controller.signal),
     ])
-      .then(([quizList, phaseList]) => {
+      .then(([quizList, phaseList, shortlist]) => {
         if (!controller.signal.aborted) {
           setQuizzes(quizList.filter((q) => q.phaseCode === 'ROUND_1'));
           setPhases(phaseList);
+          setShortlistStatus(shortlist);
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setStatusError('Unable to load your latest competition and shortlist status. Please refresh and try again.');
         }
       })
       .finally(() => {
@@ -71,10 +74,10 @@ export const ParticipantOverviewPage: React.FC = () => {
 
   const primaryQuiz = quizzes[0] ?? null;
   const round1Phase = phases.find((p) => p.phaseCode === 'ROUND_1');
-  const round2Phase = phases.find((p) => p.phaseCode === 'ROUND_2');
-  const shortlistDecision: ParticipantShortlistDecision =
-    round2Phase?.shortlistDecision ?? round1Phase?.shortlistDecision ?? 'PENDING_REVIEW';
-  const shortlistBadge = getShortlistBadge(shortlistDecision);
+  const resolvedShortlist = resolveEffectiveRound2Status(shortlistStatus, phases);
+  const shortlistDecision = resolvedShortlist.decision;
+  const shortlistBadge = getRound1ShortlistBadge(shortlistDecision);
+  const effectiveIsLeader = shortlistStatus ? resolvedShortlist.isTeamLeader : activeRole === 'LEADER';
 
   return (
     <div className="portal-stack">
@@ -165,6 +168,10 @@ export const ParticipantOverviewPage: React.FC = () => {
                   <span className="ds-spinner" style={{ color: 'var(--brand-blue)' }} aria-hidden="true" />
                   <span>Loading competition status...</span>
                 </div>
+              ) : statusError ? (
+                <AppAlert tone="warning" title="Status Unavailable">
+                  {statusError}
+                </AppAlert>
               ) : (
                 <div className="portal-stack" style={{ gap: '14px' }}>
                   <AppSpecTable
@@ -188,6 +195,24 @@ export const ParticipantOverviewPage: React.FC = () => {
                     ]}
                   />
 
+                  {shortlistDecision === 'SHORTLISTED' && (
+                    <AppAlert tone="success" title="Advanced to Round 2 — Engineering Ideation & Design">
+                      Congratulations! Your team has been officially shortlisted for Round 2.{' '}
+                      {resolvedShortlist.round2Unlocked
+                        ? effectiveIsLeader
+                          ? 'You can now upload drafts, design files, and finalize your team submission.'
+                          : 'Your Round 2 workspace is open in read-only mode. Only your registered Team Leader can upload or submit files.'
+                        : 'Your Round 2 submission workspace will open automatically as soon as the organizing committee activates Round 2.'}
+                    </AppAlert>
+                  )}
+
+                  {shortlistDecision === 'NOT_SHORTLISTED' && (
+                    <AppAlert tone="warning" title="Not Shortlisted for Round 2">
+                      Based on the official Round 1 evaluation and committee review, your team cannot
+                      proceed to Round 2.
+                    </AppAlert>
+                  )}
+
                   <div className="admin-action-row">
                     {primaryQuiz && (primaryQuiz.activeAttemptId || primaryQuiz.canStartNewAttempt) && (
                       <Link
@@ -199,12 +224,14 @@ export const ParticipantOverviewPage: React.FC = () => {
                       </Link>
                     )}
 
-                    {round2Phase?.round2Unlocked && (
+                    {resolvedShortlist.round2Unlocked && (
                       <Link
                         to="/participant/rounds/round-2"
                         className="btn-primary btn-sm ds-btn ds-focusable"
                       >
-                        <span>Enter Round 2</span>
+                        <span>
+                          {effectiveIsLeader ? 'Enter Round 2 Submission' : 'View Round 2 Workspace'}
+                        </span>
                         <ArrowRight size={14} />
                       </Link>
                     )}

@@ -67,9 +67,9 @@ public class ParticipantPhaseService {
             .collect(Collectors.toMap(tps -> tps.getPhase().getPhaseCode(), tps -> tps, (a, b) -> a));
 
         TeamPhaseStatus round1Record = statusByPhase.get(PhaseCode.ROUND_1);
-        String round1ShortlistDecision = resolveRound1Decision(round1Record);
         TeamPhaseStatus round2Record = statusByPhase.get(PhaseCode.ROUND_2);
         boolean round2TeamEligible = teamScoringAndShortlistService.isTeamEligibleForRound2(round1Record, round2Record);
+        String round1ShortlistDecision = resolveEffectiveRound1Decision(round1Record, round2TeamEligible);
 
         return phaseRepository.findAllByOrderByDisplayOrderAsc().stream()
             .filter(phase -> phase.isEnabled() && phase.getStatus() != PhaseStatus.DRAFT)
@@ -81,6 +81,74 @@ public class ParticipantPhaseService {
                 serverNow
             ))
             .toList();
+    }
+
+    /**
+     * Returns the authoritative Round 1 -> Round 2 shortlist status for the authenticated team
+     * regardless of whether ROUND_1 or ROUND_2 phases are currently DRAFT or disabled.
+     */
+    @Transactional(readOnly = true)
+    public com.simulathon.dto.ParticipantShortlistStatusDto getShortlistStatus(AuthenticatedUser user) {
+        Participant participant = resolveParticipant(user);
+        com.simulathon.entity.Team team = participant.getTeam();
+        UUID teamId = team.getId();
+
+        Map<PhaseCode, TeamPhaseStatus> statusByPhase = teamPhaseStatusRepository
+            .findByTeamIdOrderByPhaseDisplayOrderAsc(teamId)
+            .stream()
+            .collect(Collectors.toMap(tps -> tps.getPhase().getPhaseCode(), tps -> tps, (a, b) -> a));
+
+        TeamPhaseStatus round1Record = statusByPhase.get(PhaseCode.ROUND_1);
+        TeamPhaseStatus round2Record = statusByPhase.get(PhaseCode.ROUND_2);
+        TeamPhaseStatus round3Record = statusByPhase.get(PhaseCode.ROUND_3);
+
+        boolean round2Eligible = teamScoringAndShortlistService.isTeamEligibleForRound2(round1Record, round2Record);
+        String shortlistDecision = resolveEffectiveRound1Decision(round1Record, round2Eligible);
+
+        boolean round2PhasePublished = phaseRepository.findByPhaseCode(PhaseCode.ROUND_2)
+            .filter(p -> p.isEnabled() && p.getStatus() != PhaseStatus.DRAFT)
+            .isPresent();
+        boolean round2Unlocked = round2Eligible && round2PhasePublished;
+
+        TeamPhaseEligibilityStatus r1Status = round1Record != null
+            ? round1Record.getEligibilityStatus()
+            : TeamPhaseEligibilityStatus.ELIGIBLE;
+        TeamPhaseEligibilityStatus r2Status = round2Record != null
+            ? round2Record.getEligibilityStatus()
+            : (round2Eligible ? TeamPhaseEligibilityStatus.ELIGIBLE : TeamPhaseEligibilityStatus.NOT_ELIGIBLE);
+        TeamPhaseEligibilityStatus r3Status = round3Record != null
+            ? round3Record.getEligibilityStatus()
+            : TeamPhaseEligibilityStatus.NOT_ELIGIBLE;
+
+        OffsetDateTime decidedAt = null;
+        if (round1Record != null && round1Record.getDecidedAt() != null) {
+            decidedAt = round1Record.getDecidedAt();
+        } else if (round2Record != null && round2Record.getDecidedAt() != null) {
+            decidedAt = round2Record.getDecidedAt();
+        }
+
+        boolean isTeamLeader = participant.getRole() == com.simulathon.entity.ParticipantRole.LEADER;
+
+        return new com.simulathon.dto.ParticipantShortlistStatusDto(
+            team.getTeamRegistrationId(),
+            team.getTeamName(),
+            isTeamLeader,
+            shortlistDecision,
+            r1Status,
+            r2Status,
+            r3Status,
+            round2Eligible,
+            round2PhasePublished,
+            round2Unlocked,
+            decidedAt
+        );
+    }
+
+    private String resolveEffectiveRound1Decision(TeamPhaseStatus round1Record, boolean round2TeamEligible) {
+        if (round2TeamEligible) {
+            return DECISION_SHORTLISTED;
+        }
+        return resolveRound1Decision(round1Record);
     }
 
     @Transactional(readOnly = true)

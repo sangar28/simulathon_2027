@@ -22,12 +22,17 @@ import type { AppBadgeTone } from '../../components/ui';
 import { useAuth } from '../../context/AuthContext';
 import { ApiClientError } from '../../services/apiClient';
 import {
+  getParticipantShortlistStatus,
   listParticipantPhases,
   listParticipantQuizzes,
   ParticipantPhaseOverview,
   ParticipantQuizSummary,
   ParticipantShortlistDecision,
+  ParticipantShortlistStatus,
 } from '../../services/participantPortalService';
+import {
+  resolveEffectiveRound2Status,
+} from '../../utils/shortlistStatus';
 import { formatDateTimeDisplay } from '../../utils/adminDateTime';
 
 function getQuizStateBadge(quiz: ParticipantQuizSummary): { label: string; tone: AppBadgeTone } {
@@ -59,14 +64,14 @@ function getShortlistBadge(
 ): { label: string; tone: AppBadgeTone } {
   if (decision === 'SHORTLISTED') {
     return {
-      label: round2Unlocked ? 'Shortlisted · Round 2 Eligible' : 'Shortlisted for Round 2',
+      label: round2Unlocked ? 'SHORTLISTED FOR ROUND 2 · WORKSPACE OPEN' : 'SHORTLISTED FOR ROUND 2',
       tone: 'success',
     };
   }
   if (decision === 'NOT_SHORTLISTED') {
-    return { label: 'Not Shortlisted', tone: 'danger' };
+    return { label: 'NOT SHORTLISTED FOR ROUND 2', tone: 'danger' };
   }
-  return { label: 'Pending Review', tone: 'gold' };
+  return { label: 'PENDING REVIEW', tone: 'gold' };
 }
 
 function formatRoundHeading(
@@ -106,6 +111,7 @@ export const ParticipantRoundsPage: React.FC = () => {
 
   const [round1Quizzes, setRound1Quizzes] = useState<ParticipantQuizSummary[]>([]);
   const [phases, setPhases] = useState<ParticipantPhaseOverview[]>([]);
+  const [shortlistStatus, setShortlistStatus] = useState<ParticipantShortlistStatus | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -126,12 +132,14 @@ export const ParticipantRoundsPage: React.FC = () => {
       setLoadError(null);
 
       try {
-        const [quizzes, phaseOverviews] = await Promise.all([
+        const [quizzes, phaseOverviews, shortlist] = await Promise.all([
           listParticipantQuizzes(accessToken, options.signal),
           listParticipantPhases(accessToken, options.signal),
+          getParticipantShortlistStatus(accessToken, options.signal),
         ]);
         setRound1Quizzes(quizzes.filter((q) => q.phaseCode === 'ROUND_1'));
         setPhases(phaseOverviews);
+        setShortlistStatus(shortlist);
       } catch (err) {
         if (options.signal?.aborted) return;
         if (err instanceof ApiClientError && err.isNetworkError && err.message === 'Request cancelled.') {
@@ -164,9 +172,11 @@ export const ParticipantRoundsPage: React.FC = () => {
   const round2Phase = phases.find((p) => p.phaseCode === 'ROUND_2');
   const round3Phase = phases.find((p) => p.phaseCode === 'ROUND_3');
 
-  const effectiveRound2Decision: ParticipantShortlistDecision =
-    round2Phase?.shortlistDecision ?? round1Phase?.shortlistDecision ?? 'PENDING_REVIEW';
-  const round2Unlocked = Boolean(round2Phase?.round2Unlocked);
+  const resolvedShortlist = resolveEffectiveRound2Status(shortlistStatus, phases);
+  const effectiveRound2Decision: ParticipantShortlistDecision = resolvedShortlist.decision;
+  const round2Unlocked = resolvedShortlist.round2Unlocked;
+  const isRound2TeamLeader = shortlistStatus ? resolvedShortlist.isTeamLeader : false;
+  const effectiveRound2DecidedAt = shortlistStatus?.decidedAt ?? round2Phase?.decidedAt ?? null;
   const round2Badge = getShortlistBadge(effectiveRound2Decision, round2Unlocked);
 
   return (
@@ -456,9 +466,15 @@ export const ParticipantRoundsPage: React.FC = () => {
         {effectiveRound2Decision === 'SHORTLISTED' ? (
           <div className="portal-stack" style={{ gap: '16px' }}>
             <AppAlert tone="success" title="Team Shortlisted for Round 2">
-              Your team has been officially shortlisted from Round 1 for Stage 02.
-              {round2Phase?.decidedAt
-                ? ` Decision recorded on ${formatDateTimeDisplay(round2Phase.decidedAt)}.`
+              Your team has been officially shortlisted from Round 1 and has advanced to Round 2 —
+              Engineering Ideation &amp; Design.
+              {effectiveRound2DecidedAt
+                ? ` Decision recorded on ${formatDateTimeDisplay(effectiveRound2DecidedAt)}.`
+                : ''}{' '}
+              {shortlistStatus
+                ? isRound2TeamLeader
+                  ? 'As registered Team Leader, you have write access to upload files, save drafts, and finalize your submission once the workspace is open.'
+                  : 'Your account has read-only access to the Round 2 workspace; only your registered Team Leader can upload, modify, or finalize submissions.'
                 : ''}
             </AppAlert>
 
@@ -491,15 +507,15 @@ export const ParticipantRoundsPage: React.FC = () => {
               </div>
             ) : (
               <AppAlert tone="info" title="Round 2 Workspace Pending Opening">
-                Your team is shortlisted. The Round 2 entry workspace will unlock once the
-                organizing committee activates Round 2.
+                Your team is shortlisted for Round 2. The Round 2 submission workspace will become
+                accessible once the organizing committee activates Round 2.
               </AppAlert>
             )}
           </div>
         ) : effectiveRound2Decision === 'NOT_SHORTLISTED' ? (
-          <AppAlert tone="warning" title="Shortlisting Decision Recorded">
-            Based on the official Round 1 committee review, your team was not shortlisted for Round
-            2. Thank you for participating in THIRAN 2027 SIMULATHON.
+          <AppAlert tone="warning" title="Not Shortlisted for Round 2">
+            Based on the official Round 1 committee review, your team was not shortlisted and cannot
+            proceed to Round 2. Thank you for participating in THIRAN 2027 SIMULATHON.
           </AppAlert>
         ) : (
           <AppAlert tone="info" title="Shortlisting Decision: Pending Review">

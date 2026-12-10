@@ -338,6 +338,17 @@ public class TeamScoringAndShortlistService {
             teamId,
             quiz.getPhase().getId()
         );
+        Optional<TeamPhaseStatus> round2Status = teamPhaseStatusRepository.findByTeamIdAndPhasePhaseCode(
+            teamId,
+            PhaseCode.ROUND_2
+        );
+        boolean shortlistedForRound2 = isTeamEligibleForRound2(
+            round1Status.orElse(null),
+            round2Status.orElse(null)
+        );
+        TeamPhaseEligibilityStatus effectiveRound1Status = shortlistedForRound2
+            ? TeamPhaseEligibilityStatus.SHORTLISTED
+            : round1Status.map(TeamPhaseStatus::getEligibilityStatus).orElse(TeamPhaseEligibilityStatus.ELIGIBLE);
 
         return new ParticipantQuizResultDto(
             quiz.getId(),
@@ -348,8 +359,8 @@ public class TeamScoringAndShortlistService {
             teamResult.map(TeamQuizResult::getTeamAverageScore).orElse(null),
             quiz.getQualifyingMark(),
             teamResult.map(TeamQuizResult::isMeetsQualifyingMark).orElse(null),
-            round1Status.map(TeamPhaseStatus::getEligibilityStatus).orElse(TeamPhaseEligibilityStatus.ELIGIBLE),
-            round1Status.map(TeamPhaseStatus::isShortlistedForNextRound).orElse(false),
+            effectiveRound1Status,
+            shortlistedForRound2,
             hasCompletedAttempt,
             latestAttemptStatus,
             attemptsUsed,
